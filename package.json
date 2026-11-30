@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
+    "dev": "concurrently --kill-others-on-fail --names backend,frontend --prefix-colors blue,magenta \"npm --prefix backend run start:dev\" \"npm --prefix frontend run dev\"",
+    "dev:backend": "npm --prefix backend run start:dev",
+    "dev:frontend": "npm --prefix frontend run dev",
     "test:e2e": "playwright test",
     "test:e2e:local": "playwright test",
     "test:e2e:ui": "playwright test --ui",
@@ -27,6 +30,7 @@
     "@types/bcrypt": "^6.0.0",
     "@types/node": "^26.6.4",
     "bcrypt": "^6.0.0",
+    "concurrently": "^10.0.7",
     "dotenv": "^18.0.5",
     "mysql2": "^3.24.5"
   }

@@ -5,7 +5,6 @@ import { StatCard } from '../../components/common/StatCard';
 import { TeacherCharts, ScoreDistributionItem } from '../../components/teacher/TeacherCharts';
 import { Badge } from '../../components/common/Badge';
 import { UserAvatar } from '../../components/common/UserAvatar';
-import { useAuthStore } from '../../stores/auth.store';
 import {
   FileQuestion,
   CheckCircle,
@@ -34,7 +33,6 @@ import { useUiStore } from '../../stores/ui.store';
 export const TeacherDashboard: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { user } = useAuthStore();
   const { addToast } = useUiStore();
 
   // Filters from URL query params
@@ -261,46 +259,46 @@ export const TeacherDashboard: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Welcome Banner */}
-      <div className="relative p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-sky-400 via-sky-500 to-sky-600 text-white shadow-lg shadow-sky-200/50 dark:shadow-none overflow-hidden">
-        <div className="relative z-10 max-w-xl">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-white text-xs font-bold uppercase tracking-wider mb-3 backdrop-blur-xs">
-            <Sparkles className="w-3.5 h-3.5" />
-            Giảng viên
+      <div className="relative p-6 sm:p-8 rounded-2xl bg-white dark:bg-[#172033] border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
+        <div className="relative z-10 max-w-2xl">
+          <div className="inline-flex items-center gap-1.5 text-sky-700 dark:text-sky-300 text-xs font-semibold mb-3">
+            <span className="h-2 w-2 rounded-full bg-sky-600" />
+            Không gian giảng dạy
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-snug">
-            Xin chào, {user?.name || 'Giáo Viên'}! 👋
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
+            Tổng quan lớp học
           </h1>
-          <p className="text-sky-100 text-xs sm:text-sm mt-1.5 leading-relaxed">
+          <p className="text-slate-600 dark:text-slate-300 text-xs sm:text-sm mt-2 leading-relaxed">
             {stats.totalQuizzes > 0
               ? `Hiện có ${stats.totalQuizzes} ${contentLabel} và ${stats.totalSubmissions} ${isPracticeMode ? 'lượt hoàn thành' : 'lượt nộp bài'}.`
-              : `Chưa có ${contentLabel} nào. Hãy bắt đầu bằng cách tạo bài mới!`}
+              : `Chưa có ${contentLabel} nào. Tạo bài đầu tiên để bắt đầu theo dõi kết quả học tập.`}
           </p>
 
           <div className="mt-5 flex flex-wrap gap-3">
             <Link
               to="/teacher/quizzes/create"
               id="dashboard-create-quiz-btn"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-white text-sky-700 hover:bg-sky-50 font-bold text-xs shadow-sm transition-transform hover:scale-105"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 text-white hover:bg-sky-800 font-semibold text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#172033]"
             >
               <Plus className="w-4 h-4" />
               Tạo bài mới
             </Link>
             <Link
               to="/teacher/quizzes"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-sky-700/60 hover:bg-sky-700 text-white font-bold text-xs border border-white/20 transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 font-semibold text-xs border border-slate-200 dark:border-slate-700 transition-colors"
             >
               Quản lý bài làm
             </Link>
             <Link
               to="/teacher/schedule"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/20 hover:bg-white/30 text-white font-bold text-xs border border-white/20 transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800 font-semibold text-xs transition-colors"
             >
               <Calendar className="w-4 h-4" />
               Lịch dạy
             </Link>
             <Link
               to="/teacher/tuition"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/20 hover:bg-white/30 text-white font-bold text-xs border border-white/20 transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800 font-semibold text-xs transition-colors"
             >
               <DollarSign className="w-4 h-4" />
               Học phí
@@ -308,23 +306,23 @@ export const TeacherDashboard: React.FC = () => {
           </div>
         </div>
 
-        <div className="absolute -right-10 -bottom-10 w-64 h-64 rounded-full bg-white/10 blur-2xl pointer-events-none" />
+        <div className="absolute right-0 top-0 h-full w-1 bg-sky-600 pointer-events-none" />
       </div>
 
       {/* Analytics scope: never blend assessment and practice metrics. */}
-      <section className="bg-white/90 dark:bg-slate-800/90 rounded-3xl p-3 sm:p-4 border border-slate-200/80 dark:border-slate-700/80 shadow-sm backdrop-blur-sm">
+      <section className="bg-white dark:bg-[#172033] rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:justify-between">
           <div>
             <h2 className="text-sm font-bold text-slate-800 dark:text-white">Góc nhìn kết quả học tập</h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Điểm kiểm tra và kết quả ôn tập được theo dõi riêng.</p>
           </div>
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-700/70 rounded-2xl" role="tablist" aria-label="Loại bài làm">
+          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg" role="tablist" aria-label="Loại bài làm">
             <button
               type="button"
               role="tab"
               aria-selected={!isPracticeMode}
               onClick={() => switchMode('QUIZ')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${!isPracticeMode ? 'bg-white dark:bg-slate-800 text-sky-700 dark:text-sky-300 shadow-sm' : 'text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white'}`}
+              className={`px-4 py-2 rounded-md text-xs font-semibold transition-colors ${!isPracticeMode ? 'bg-white dark:bg-slate-700 text-sky-700 dark:text-sky-300 shadow-sm' : 'text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white'}`}
             >
               Bài kiểm tra
             </button>
@@ -333,7 +331,7 @@ export const TeacherDashboard: React.FC = () => {
               role="tab"
               aria-selected={isPracticeMode}
               onClick={() => switchMode('PRACTICE')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${isPracticeMode ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 shadow-sm' : 'text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white'}`}
+              className={`px-4 py-2 rounded-md text-xs font-semibold transition-colors ${isPracticeMode ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-sm' : 'text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white'}`}
             >
               Ôn tập & luyện tập
             </button>
@@ -342,7 +340,7 @@ export const TeacherDashboard: React.FC = () => {
       </section>
 
       {/* Filter Bar */}
-      <div className="bg-white/90 dark:bg-slate-800/90 rounded-3xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-700/80 shadow-sm backdrop-blur-sm">
+      <div className="bg-white dark:bg-[#172033] rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-700 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2 text-slate-800 dark:text-white font-bold text-sm">
             <Filter className="w-4 h-4 text-sky-500" />

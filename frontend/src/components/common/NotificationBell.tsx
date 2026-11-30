@@ -76,17 +76,16 @@ export const NotificationBell: React.FC = () => {
             }
           }
         }}
-        className="w-[44px] h-[44px] rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-center text-slate-500 hover:text-sky-600 hover:border-sky-200 transition-all relative group"
+        className="w-[40px] h-[40px] rounded-lg bg-white dark:bg-[#172033] border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-center text-slate-500 hover:text-sky-700 hover:border-sky-200 transition-colors relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
       >
         {unreadCount > 0 ? (
           <BellRing className="w-5 h-5 animate-wiggle" />
         ) : (
-          <Bell className="w-5 h-5 group-hover:scale-110 transition-transform" />
+          <Bell className="w-5 h-5" />
         )}
         
         {unreadCount > 0 && (
           <span className="absolute -top-1 -right-1 flex h-4 w-4">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
             <span className="relative inline-flex rounded-full h-4 w-4 bg-rose-500 text-[9px] font-bold text-white items-center justify-center">
               {unreadCount > 9 ? '9+' : unreadCount}
             </span>

@@ -23,7 +23,7 @@ export const AnswerReleaseSettings: React.FC<AnswerReleaseSettingsProps> = ({
   return (
     <div className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${requiresManualEssayGrading
       ? 'bg-slate-100/80 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700'
-      : 'bg-gradient-to-br from-sky-50/70 to-sky-50/70 dark:from-slate-900/60 dark:to-sky-950/40 border-sky-100 dark:border-sky-900/60'}`}>
+      : 'bg-sky-50/70 dark:bg-sky-950/25 border-sky-100 dark:border-sky-900/60'}`}>
       <div className="flex items-center gap-2">
         <Clock className="w-4 h-4 text-sky-600 dark:text-sky-400" />
         <h3 className="text-xs sm:text-sm font-bold text-sky-950 dark:text-sky-200">

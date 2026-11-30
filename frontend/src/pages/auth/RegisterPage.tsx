@@ -202,7 +202,7 @@ export const RegisterPage: React.FC = () => {
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full h-[52px] rounded-2xl bg-gradient-to-r from-blue-400 to-blue-600 text-white font-bold tracking-wider text-[13px] shadow-[0_10px_20px_rgba(59,130,246,0.3)] hover:shadow-[0_15px_25px_rgba(59,130,246,0.4)] hover:scale-[1.02] active:scale-[0.97] active:shadow-inner transition-all duration-300 ease-out mt-6"
+            className="w-full h-[52px] rounded-xl bg-sky-700 hover:bg-sky-800 text-white font-semibold text-[13px] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 transition-colors duration-150 mt-6"
           >
             {isLoading ? 'ĐANG XỬ LÝ...' : 'ĐĂNG KÝ'}
           </button>
@@ -228,7 +228,7 @@ export const RegisterPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full h-[52px] rounded-2xl bg-gradient-to-r from-blue-400 to-blue-600 text-white font-bold tracking-wider text-[13px] shadow-[0_10px_20px_rgba(59,130,246,0.3)] hover:shadow-[0_15px_25px_rgba(59,130,246,0.4)] hover:scale-[1.02] active:scale-[0.97] active:shadow-inner transition-all duration-300 ease-out mt-6"
+                className="w-full h-[52px] rounded-xl bg-sky-700 hover:bg-sky-800 text-white font-semibold text-[13px] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 transition-colors duration-150 mt-6"
               >
                 {isLoading ? 'ĐANG XÁC THỰC...' : 'XÁC NHẬN OTP'}
               </button>

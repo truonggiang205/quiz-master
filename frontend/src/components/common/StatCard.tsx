@@ -15,29 +15,25 @@ interface StatCardProps {
 }
 
 const variantStyles = {
-  lavender: {
-    iconBg: 'bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400',
-    border: 'border-sky-100/80 dark:border-sky-900/40',
-    glow: 'group-hover:border-sky-300 dark:group-hover:border-sky-700',
-  },
+  lavender: { iconBg: 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300', border: 'border-slate-200 dark:border-slate-700', glow: 'group-hover:border-slate-300 dark:group-hover:border-slate-600' },
   mint: {
     iconBg: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400',
-    border: 'border-emerald-100/80 dark:border-emerald-900/40',
+    border: 'border-slate-200 dark:border-slate-700',
     glow: 'group-hover:border-emerald-300 dark:group-hover:border-emerald-700',
   },
   peach: {
     iconBg: 'bg-orange-50 text-orange-600 dark:bg-orange-950/60 dark:text-orange-400',
-    border: 'border-orange-100/80 dark:border-orange-900/40',
+    border: 'border-slate-200 dark:border-slate-700',
     glow: 'group-hover:border-orange-300 dark:group-hover:border-orange-700',
   },
   sky: {
     iconBg: 'bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400',
-    border: 'border-sky-100/80 dark:border-sky-900/40',
+    border: 'border-slate-200 dark:border-slate-700',
     glow: 'group-hover:border-sky-300 dark:group-hover:border-sky-700',
   },
   rose: {
     iconBg: 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400',
-    border: 'border-rose-100/80 dark:border-rose-900/40',
+    border: 'border-slate-200 dark:border-slate-700',
     glow: 'group-hover:border-rose-300 dark:group-hover:border-rose-700',
   },
 };
@@ -74,10 +70,10 @@ export const StatCard: React.FC<StatCardProps> = ({
             }
           : undefined
       }
-      className={`group relative p-5 bg-white/90 dark:bg-slate-800/90 rounded-3xl border ${styles.border} ${styles.glow} shadow-sm backdrop-blur-sm select-none ${
+      className={`group relative p-5 bg-white dark:bg-[#172033] rounded-2xl border ${styles.border} ${styles.glow} shadow-sm select-none ${
         isClickable
-          ? 'cursor-pointer hover:shadow-lg hover:-translate-y-1 active:scale-[0.98] transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-sky-400'
-          : 'hover:shadow-md'
+          ? 'cursor-pointer hover:shadow-md transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2 dark:focus:ring-offset-slate-900'
+          : ''
       }`}
     >
       <div className="flex items-center justify-between gap-3 mb-3">
@@ -87,13 +83,13 @@ export const StatCard: React.FC<StatCardProps> = ({
             <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-600 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all opacity-70 group-hover:opacity-100" />
           )}
         </span>
-        <div className={`p-2.5 rounded-2xl ${styles.iconBg} transition-transform group-hover:scale-110`}>
+        <div className={`p-2.5 rounded-xl ${styles.iconBg}`}>
           {icon}
         </div>
       </div>
 
       <div className="flex items-baseline gap-2">
-        <span className="text-2xl md:text-3xl font-extrabold text-slate-800 dark:text-white tracking-tight">
+        <span className="text-2xl md:text-3xl font-semibold text-slate-900 dark:text-white tracking-tight tabular-nums">
           {value}
         </span>
         {trend && (

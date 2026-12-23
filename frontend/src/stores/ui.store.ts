@@ -81,7 +81,8 @@ const getDefaultDuration = (type: ToastType): number => {
 
 export const useUiStore = create<UiState>((set, get) => ({
   theme: getInitialTheme(),
-  isSidebarOpen: true,
+  // On phones the sidebar covers the page, so it starts closed there.
+  isSidebarOpen: typeof window === 'undefined' || window.innerWidth >= 768,
   toasts: [],
 
   toggleTheme: () => {

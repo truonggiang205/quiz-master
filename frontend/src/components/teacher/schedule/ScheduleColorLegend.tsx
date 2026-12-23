@@ -23,11 +23,11 @@ export const ScheduleColorLegend: React.FC<ScheduleColorLegendProps> = ({
   return (
     <>
       {classes.length > 0 && (
-        <div className="w-full pt-3 mt-1 border-t border-slate-100 dark:border-slate-800/80 flex items-center gap-2 overflow-x-auto text-xs custom-scrollbar">
+        <div className="w-full pt-3 mt-1 border-t border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row items-start gap-2 overflow-x-auto text-xs custom-scrollbar">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider shrink-0 flex items-center gap-1">
             Bảng màu học sinh / lớp:
           </span>
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex min-w-0 items-center gap-1.5 flex-wrap">
             {classes.map((cls) => {
               const palette = getLessonPalette(cls.id);
               const isSelected = selectedClassId === cls.id;

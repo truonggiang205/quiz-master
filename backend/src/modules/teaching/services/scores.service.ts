@@ -9,7 +9,7 @@ import { Repository, In } from 'typeorm';
 import { ScoreRecordEntity, AssessmentType } from '../entities/score-record.entity.js';
 import { ClassEntity } from '../../../entities/class.entity.js';
 import { UserEntity } from '../../../entities/user.entity.js';
-import { findOwnStudent } from '../utils/teacher-student.util.js';
+import { ensureClass } from '../utils/ensure-class.util.js';
 import { TeacherStudentEntity } from '../../students/entities/teacher-student.entity.js';
 import { LessonEntity } from '../entities/lesson.entity.js';
 import { CreateScoreDto, UpdateScoreDto } from '../dto/score.dto.js';
@@ -174,40 +174,8 @@ export class ScoresService {
     return score;
   }
 
-  async ensureClass(teacherId: string, classId: string): Promise<ClassEntity | null> {
-    let classEntity = await this.classRepo.findOne({
-      where: { id: classId },
-      relations: { students: true },
-    });
-
-    if (!classEntity && classId.startsWith('private-')) {
-      const studentId = classId.replace('private-', '');
-      const student = await findOwnStudent(teacherId, studentId, this.userRepo, this.teacherStudentRepo);
-
-      if (student) {
-        const rawCode = `PV${studentId.replace(/\D/g, '').slice(-4)}${Math.floor(1000 + Math.random() * 9000)}`;
-        classEntity = this.classRepo.create({
-          id: classId,
-          name: `Kèm 1-1: ${student.name}`,
-          subject: 'Gia sư cá nhân',
-          description: 'Lớp học riêng 1 kèm 1',
-          inviteCode: rawCode,
-          isPrivate: true,
-          teacherId,
-          students: student.account ? [student.account] : [],
-        });
-        await this.classRepo.save(classEntity);
-      }
-    } else if (classEntity?.teacherId === teacherId && classId.startsWith('private-') && (!classEntity.students || classEntity.students.length === 0)) {
-      const studentId = classId.replace('private-', '');
-      const student = await findOwnStudent(teacherId, studentId, this.userRepo, this.teacherStudentRepo);
-      if (student?.account) {
-        classEntity.students = [student.account];
-        await this.classRepo.save(classEntity);
-      }
-    }
-
-    return classEntity;
+  ensureClass(teacherId: string, classId: string) {
+    return ensureClass({ classRepo: this.classRepo, userRepo: this.userRepo, teacherStudentRepo: this.teacherStudentRepo }, teacherId, classId);
   }
 
   async createScore(teacherId: string, dto: CreateScoreDto) {

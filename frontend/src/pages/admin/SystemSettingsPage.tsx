@@ -31,8 +31,12 @@ export const SystemSettingsPage: React.FC = () => {
     try {
       await adminService.updateSettings(settings);
       addToast({ type: 'success', title: 'Đã lưu cấu hình thành công!' });
-    } catch {
-      addToast({ type: 'error', title: 'Lỗi khi lưu cấu hình' });
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        title: 'Lỗi khi lưu cấu hình',
+        message: err?.response?.data?.message,
+      });
     } finally {
       setSaving(false);
     }
@@ -84,9 +88,9 @@ export const SystemSettingsPage: React.FC = () => {
               <ShieldAlert className="w-5 h-5 text-rose-600" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900">Chế độ Bảo Trì (BETA)</h3>
+              <h3 className="text-base font-bold text-slate-900">Chế độ Bảo Trì</h3>
               <p className="text-sm text-slate-500 mt-1">
-                Chặn mọi quyền truy cập vào hệ thống ngoại trừ Admin. (Tính năng này đang là mô phỏng hiển thị)
+                Chỉ Admin dùng được hệ thống. Học sinh đang làm bài sẽ không lưu hoặc nộp được bài cho đến khi tắt.
               </p>
             </div>
           </div>

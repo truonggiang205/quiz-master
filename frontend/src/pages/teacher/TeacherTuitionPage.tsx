@@ -44,6 +44,7 @@ import {
   CartesianGrid,
   Cell,
 } from 'recharts';
+import { vietnamMonth, vietnamToday } from '../../utils/date.util';
 import { TeachingService } from '../../services/teaching.service';
 import { ClassroomService } from '../../services/classroom.service';
 import { Modal } from '../../components/common/Modal';
@@ -90,7 +91,7 @@ export const TeacherTuitionPage: React.FC = () => {
 
   // Month navigation: default to current year-month
   const [selectedMonth, setSelectedMonth] = useState<string>(
-    new Date().toISOString().substring(0, 7)
+    vietnamMonth()
   );
   const [selectedClassId, setSelectedClassId] = useState<string>(initialClassId);
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
@@ -131,7 +132,7 @@ export const TeacherTuitionPage: React.FC = () => {
     return {
       bankName: 'MBBank',
       bankCode: 'MB',
-      accountNumber: '713072005',
+      accountNumber: '', // Chưa cài đặt: không tạo mã QR cho tới khi giáo viên nhập tài khoản của mình
       accountHolder: user?.name || 'GIAO VIEN',
     };
   });
@@ -151,7 +152,7 @@ export const TeacherTuitionPage: React.FC = () => {
   // Single payment form state
   const [paymentForm, setPaymentForm] = useState({
     amount: 0,
-    paymentDate: new Date().toISOString().substring(0, 10),
+    paymentDate: vietnamToday(),
     paymentMethod: 'CASH' as PaymentMethod,
     note: '',
   });
@@ -169,7 +170,7 @@ export const TeacherTuitionPage: React.FC = () => {
   // Bulk Payment state
   const [bulkPaymentSelectedIds, setBulkPaymentSelectedIds] = useState<string[]>([]);
   const [bulkPaymentDate, setBulkPaymentDate] = useState<string>(
-    new Date().toISOString().substring(0, 10)
+    vietnamToday()
   );
   const [bulkPaymentMethod, setBulkPaymentMethod] = useState<PaymentMethod>('BANK_TRANSFER');
   const [bulkPaymentNote, setBulkPaymentNote] = useState<string>('Thanh toán hàng loạt');
@@ -352,7 +353,7 @@ export const TeacherTuitionPage: React.FC = () => {
       setSelectedTuition(detail);
       setPaymentForm({
         amount: row.remainingAmount > 0 ? row.remainingAmount : row.totalAmount,
-        paymentDate: new Date().toISOString().substring(0, 10),
+        paymentDate: vietnamToday(),
         paymentMethod: 'CASH',
         note: '',
       });
@@ -484,7 +485,7 @@ export const TeacherTuitionPage: React.FC = () => {
   const handleOpenBulkPayment = () => {
     const unpaidRows = tuitionList.filter((r) => r.remainingAmount > 0);
     setBulkPaymentSelectedIds(unpaidRows.map((r) => r.id));
-    setBulkPaymentDate(new Date().toISOString().substring(0, 10));
+    setBulkPaymentDate(vietnamToday());
     setBulkPaymentMethod('BANK_TRANSFER');
     setBulkPaymentNote('Thanh toán hàng loạt');
     setIsBulkPaymentModalOpen(true);
@@ -990,6 +991,12 @@ export const TeacherTuitionPage: React.FC = () => {
                                   <Calendar className="w-3.5 h-3.5 text-[#4F46E5] group-hover:scale-110 transition-transform shrink-0" />
                                   <span className="whitespace-nowrap">{row.lessonCount} buổi</span>
                                 </button>
+                                {Boolean(row.upcomingLessonCount) && (
+                                  <div className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+                                    gồm {row.upcomingLessonCount} buổi chưa dạy (
+                                    {(row.upcomingAmount || 0).toLocaleString('vi-VN')} đ)
+                                  </div>
+                                )}
                               </td>
 
                               {/* Hours */}

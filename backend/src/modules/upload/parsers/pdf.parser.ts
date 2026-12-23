@@ -1,13 +1,17 @@
-import { createRequire } from 'module';
+import { PDFParse } from 'pdf-parse';
 import type { ParsedLine } from './question.parser.js';
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const pdfParse: (buffer: Buffer) => Promise<{ text: string }> = createRequire(import.meta.url)('pdf-parse');
 
 export async function parsePdf(buffer: Buffer): Promise<ParsedLine[]> {
   const lines: ParsedLine[] = [];
 
-  const data = await pdfParse(buffer);
-  const rawText = data.text;
+  const parser = new PDFParse({ data: new Uint8Array(buffer) });
+  let rawText: string;
+  try {
+    // Mặc định thư viện chèn dòng "-- 1 of 2 --" giữa các trang, sẽ lẫn vào nội dung câu hỏi
+    ({ text: rawText } = await parser.getText({ pageJoiner: '' }));
+  } finally {
+    await parser.destroy();
+  }
 
   // Split by newlines and clean up
   const rawLines = rawText.split('\n');

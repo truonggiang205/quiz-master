@@ -78,7 +78,7 @@ export async function generateTuitionExcelReport(
   const monthDisplay = meta.month ? `Tháng ${meta.month.substring(5, 7)}/${meta.month.substring(0, 4)}` : 'Toàn bộ thời gian';
   const classDisplay = meta.className ? `Lớp: ${meta.className}` : 'Tất cả các lớp';
   const teacherDisplay = meta.teacherName ? `Giáo viên: ${meta.teacherName}` : 'Giáo viên phụ trách';
-  subTitleCell.value = `${teacherDisplay}   |   ${classDisplay}   |   Kỳ thu: ${monthDisplay}   |   Ngày xuất: ${new Date().toLocaleDateString('vi-VN')}`;
+  subTitleCell.value = `${teacherDisplay}   |   ${classDisplay}   |   Kỳ thu: ${monthDisplay}   |   Ngày xuất: ${new Date().toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}`;
   subTitleCell.font = { name: 'Arial', size: 10, italic: true, color: { argb: THEME.textMuted } };
   subTitleCell.alignment = { horizontal: 'center', vertical: 'middle' };
   subTitleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: THEME.blueSoft } };

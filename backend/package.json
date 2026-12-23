@@ -23,6 +23,7 @@
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "migration:run": "node dist/migrations/external-student-legacy-backfill.js",
     "migration:quiz-attempts": "node dist/migrations/create-quiz-attempts.js",
+    "migration:system-settings": "node dist/migrations/create-system-settings.js",
     "audit:production": "node dist/scripts/audit-external-student-production.js"
   },
   "dependencies": {

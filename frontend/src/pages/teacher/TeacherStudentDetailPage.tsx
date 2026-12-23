@@ -93,10 +93,10 @@ export const TeacherStudentDetailPage: React.FC = () => {
       await withNotification(
         {
           actionKey: `link-account-${id}`,
-          loadingTitle: 'Đang liên kết tài khoản...',
-          loadingMessage: `Đang liên kết với ${term}`,
-          successTitle: 'Thành công',
-          successMessage: 'Đã liên kết tài khoản QuizMaster thành công',
+          loadingTitle: 'Đang gửi yêu cầu...',
+          loadingMessage: `Đang gửi yêu cầu liên kết tới ${term}`,
+          successTitle: 'Đã gửi yêu cầu',
+          successMessage: 'Hồ sơ sẽ được liên kết khi học sinh đồng ý',
           errorTitle: 'Lỗi liên kết tài khoản',
         },
         async () => {
@@ -267,7 +267,7 @@ export const TeacherStudentDetailPage: React.FC = () => {
               <div className="flex items-center gap-4 text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-2 flex-wrap">
                 {isExternal ? (
                   <span className="text-amber-600 dark:text-amber-400 font-medium">
-                    Chưa liên kết tài khoản QuizMaster
+                    {data.linkPending ? 'Đang chờ học sinh đồng ý liên kết tài khoản' : 'Chưa liên kết tài khoản QuizMaster'}
                   </span>
                 ) : (
                   <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
@@ -308,7 +308,7 @@ export const TeacherStudentDetailPage: React.FC = () => {
                 className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-sm shadow-emerald-200 dark:shadow-none"
               >
                 <Link2 className="w-4 h-4" />
-                Liên kết tài khoản
+                {data.linkPending ? 'Gửi lại yêu cầu liên kết' : 'Liên kết tài khoản'}
               </button>
             ) : (
               <button
@@ -694,14 +694,14 @@ export const TeacherStudentDetailPage: React.FC = () => {
               disabled={isSubmitting || !linkInput.trim()}
               className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 transition-colors shadow-sm"
             >
-              {isSubmitting ? 'Đang liên kết...' : 'Xác nhận liên kết'}
+              {isSubmitting ? 'Đang gửi...' : 'Gửi yêu cầu'}
             </button>
           </>
         }
       >
         <div className="space-y-4">
           <div className="bg-emerald-50 dark:bg-emerald-950/30 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800/40 text-xs text-emerald-800 dark:text-emerald-300">
-            Khi liên kết, học sinh có thể đăng nhập vào QuizMaster để xem lịch học, làm bài tập và nhận thông báo học phí. Toàn bộ lịch sử học tập trước đó của học sinh này vẫn sẽ được giữ nguyên 100%.
+            Học sinh sẽ nhận thông báo và phải đồng ý thì hồ sơ mới được liên kết. Sau đó, học sinh có thể đăng nhập vào QuizMaster để xem lịch học, làm bài tập và nhận thông báo học phí. Toàn bộ lịch sử học tập trước đó của học sinh này vẫn sẽ được giữ nguyên 100%.
           </div>
 
           <div>

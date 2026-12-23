@@ -8,6 +8,7 @@ import {
   Delete,
   Body,
   Param,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
@@ -18,16 +19,23 @@ import {
   UpdateTeacherStudentDto,
   LinkAccountDto,
 } from './dto/teacher-student.dto.js';
-import { IsEmail, IsNotEmpty } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class InviteDto {
   @IsEmail()
   email!: string;
 }
 
-export class AcceptInviteDto {
+export class InviteReferenceDto {
+  @IsString()
   @IsNotEmpty()
   teacherId!: string;
+
+  /** Có khi giáo viên muốn liên kết tài khoản với một hồ sơ có sẵn. */
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  profileId?: string;
 }
 
 @ApiTags('Teacher Students')
@@ -48,6 +56,13 @@ export class StudentsController {
   @ApiOperation({ summary: 'API tương thích ngược: Lấy danh sách học sinh của giáo viên' })
   async getMyStudents(@CurrentUser() user: any) {
     const result = await this.studentsService.getTeacherStudents(user.id);
+    return createSuccessResponse(result);
+  }
+
+  @Get('invite')
+  @ApiOperation({ summary: 'Học sinh xem lời mời học hoặc yêu cầu liên kết trước khi trả lời' })
+  async getInvite(@CurrentUser() user: any, @Query() query: InviteReferenceDto) {
+    const result = await this.studentsService.getInvite(user.id, query.teacherId, query.profileId);
     return createSuccessResponse(result);
   }
 
@@ -90,7 +105,7 @@ export class StudentsController {
   }
 
   @Post(':id/link-account')
-  @ApiOperation({ summary: 'Liên kết hồ sơ học sinh với tài khoản QuizMaster' })
+  @ApiOperation({ summary: 'Gửi yêu cầu liên kết hồ sơ với tài khoản QuizMaster, chờ học sinh đồng ý' })
   async linkAccount(
     @CurrentUser() user: any,
     @Param('id') studentId: string,
@@ -121,12 +136,19 @@ export class StudentsController {
   }
 
   @Post('accept-invite')
-  @ApiOperation({ summary: 'Học sinh chấp nhận lời mời học' })
+  @ApiOperation({ summary: 'Học sinh chấp nhận lời mời học hoặc đồng ý liên kết tài khoản' })
   async acceptInvite(
     @CurrentUser() user: any,
-    @Body() dto: AcceptInviteDto,
+    @Body() dto: InviteReferenceDto,
   ) {
-    const result = await this.studentsService.acceptInvite(user.id, dto.teacherId);
+    const result = await this.studentsService.acceptInvite(user.id, dto.teacherId, dto.profileId);
+    return createSuccessResponse(result);
+  }
+
+  @Post('decline-invite')
+  @ApiOperation({ summary: 'Học sinh từ chối lời mời học hoặc yêu cầu liên kết' })
+  async declineInvite(@CurrentUser() user: any, @Body() dto: InviteReferenceDto) {
+    const result = await this.studentsService.declineInvite(user.id, dto.teacherId, dto.profileId);
     return createSuccessResponse(result);
   }
 }

@@ -326,6 +326,9 @@ export class StudentsService {
           }
         : null,
       isExternal: !student.studentAccountId,
+      linkPending:
+        !student.studentAccountId &&
+        (await this.notificationsService.hasPendingAction(this.inviteUrl(teacherId, student.id))),
       summary: stats,
       stats,
       schedules: lessons,
@@ -529,14 +532,16 @@ export class StudentsService {
   }
 
   /**
-   * Liên kết hồ sơ External Student với tài khoản người dùng QuizMaster hiện có.
-   * KHÔNG tạo Student mới. KHÔNG thay đổi TeacherStudent.id.
-   * Toàn bộ lịch sử (Schedule, Tuition, Payments, Logs, Scores) được giữ nguyên 100%.
+   * Yêu cầu liên kết hồ sơ với một tài khoản QuizMaster. Hồ sơ chỉ được liên kết
+   * khi chính học sinh đồng ý (acceptInvite). Yêu cầu mới thay thế yêu cầu cũ.
    */
-  async linkAccount(teacherId: string, studentId: string, dto: LinkAccountDto | any) {
+  async linkAccount(teacherId: string, studentId: string, dto: LinkAccountDto) {
     const student = await this.resolveStudent(teacherId, studentId);
+    if (student.studentAccountId) {
+      throw new BadRequestException('Hồ sơ này đã liên kết với một tài khoản. Hãy hủy liên kết trước.');
+    }
 
-    const term = (dto?.emailOrAccountId || dto?.email || dto?.studentAccountId || '').trim();
+    const term = (dto?.emailOrAccountId || '').trim();
     if (!term) {
       throw new BadRequestException('Vui lòng cung cấp email hoặc ID tài khoản học sinh cần liên kết');
     }
@@ -558,36 +563,22 @@ export class StudentsService {
     const existingConflict = await this.teacherStudentRepo.findOne({
       where: { teacherId, studentAccountId: targetUser.id },
     });
-    if (existingConflict && existingConflict.id !== student.id) {
+    if (existingConflict) {
       throw new BadRequestException('Tài khoản này đã được liên kết với một hồ sơ học sinh khác của bạn.');
     }
 
-    // Cập nhật duy nhất studentAccountId
-    student.studentAccountId = targetUser.id;
-    if (!student.email) student.email = targetUser.email;
-    if (!student.avatar) student.avatar = targetUser.avatar;
+    const teacher = await this.userRepo.findOneBy({ id: teacherId });
+    const actionUrl = this.inviteUrl(teacherId, student.id);
+    await this.notificationsService.cancelAction(actionUrl);
+    await this.notificationsService.createPersonalNotification(
+      targetUser.id,
+      `Giáo viên ${teacher?.name} muốn liên kết tài khoản của bạn`,
+      `Giáo viên ${teacher?.name} muốn liên kết tài khoản của bạn với hồ sơ học sinh "${student.fullName}". Bạn chưa bị liên kết cho đến khi đồng ý.`,
+      actionUrl,
+      'Xem yêu cầu',
+    );
 
-    const saved = await this.teacherStudentRepo.save(student);
-
-    // Cập nhật bảng join legacy teacher_students để đảm bảo tương thích ngược
-    const teacher = await this.userRepo.findOne({
-      where: { id: teacherId },
-      relations: { students: true },
-    });
-    if (teacher) {
-      if (!teacher.students) teacher.students = [];
-      if (!teacher.students.some((s) => s.id === targetUser.id)) {
-        teacher.students.push(targetUser);
-        await this.userRepo.save(teacher);
-      }
-    }
-
-    return {
-      ...saved,
-      name: saved.fullName,
-      isExternal: false,
-      message: `Đã liên kết thành công với tài khoản ${targetUser.name} (${targetUser.email})`,
-    };
+    return { success: true, message: `Đã gửi yêu cầu liên kết tới ${term}. Hồ sơ sẽ được liên kết khi học sinh đồng ý.` };
   }
 
   /**
@@ -624,8 +615,10 @@ export class StudentsService {
     };
   }
 
-  private inviteUrl(teacherId: string): string {
-    return `/student/accept-invite?t=${teacherId}`;
+  /** Lời mời học, hoặc yêu cầu liên kết khi có `profileId`. */
+  private inviteUrl(teacherId: string, profileId?: string): string {
+    const url = `/student/accept-invite?t=${teacherId}`;
+    return profileId ? `${url}&s=${profileId}` : url;
   }
 
   /**
@@ -653,25 +646,20 @@ export class StudentsService {
     await this.notificationsService.createPersonalNotification(
       student.id,
       `Lời mời học từ giáo viên ${teacher.name}`,
-      `Giáo viên ${teacher.name} vừa mời bạn tham gia học. Bấm vào nút bên dưới để chấp nhận.`,
+      `Giáo viên ${teacher.name} vừa mời bạn tham gia học. Bấm vào nút bên dưới để trả lời.`,
       actionUrl,
-      'Chấp nhận lời mời',
+      'Xem lời mời',
     );
     this.logger.log(`Invite notification sent to ${email} (student ID: ${student.id}) with teacherId ${teacher.id}`);
 
     return { success: true, message: 'Đã gửi lời mời qua thông báo cá nhân' };
   }
 
-  /**
-   * Học sinh chấp nhận lời mời học từ giáo viên.
-   */
-  async acceptInvite(studentId: string, teacherId: string) {
-    const student = await this.userRepo.findOne({
-      where: { id: studentId },
-      relations: { teachers: true },
-    });
+  /** Lời mời còn hiệu lực gửi cho đúng học sinh này, hoặc lỗi nếu không có. */
+  private async findInvite(studentId: string, teacherId: string, profileId?: string) {
+    const student = await this.userRepo.findOne({ where: { id: studentId }, relations: { teachers: true } });
     if (!student || student.role !== 'STUDENT') {
-      throw new ForbiddenException('Chỉ học sinh mới được chấp nhận lời mời');
+      throw new ForbiddenException('Chỉ học sinh mới được trả lời lời mời');
     }
 
     const teacher = await this.userRepo.findOneBy({ id: teacherId });
@@ -679,26 +667,67 @@ export class StudentsService {
       throw new NotFoundException('Không tìm thấy giáo viên');
     }
 
-    if (student.teachers.some((t) => t.id === teacher.id)) {
-      throw new BadRequestException('Bạn đã là học sinh của giáo viên này rồi');
-    }
-
-    const inviteUrl = this.inviteUrl(teacher.id);
+    const inviteUrl = this.inviteUrl(teacher.id, profileId);
     if (!(await this.notificationsService.findPersonalNotification(student.id, inviteUrl))) {
       throw new ForbiddenException('Bạn chưa được giáo viên này mời, hoặc lời mời đã được sử dụng');
     }
 
-    student.teachers.push(teacher);
-    await this.userRepo.save(student);
+    const profile = profileId
+      ? await this.teacherStudentRepo.findOne({ where: { id: profileId, teacherId: teacher.id } })
+      : null;
+    if (profileId && !profile) {
+      throw new NotFoundException('Hồ sơ học sinh này không còn tồn tại');
+    }
+    return { student, teacher, inviteUrl, profile };
+  }
 
-    // Đồng bộ tạo hoặc liên kết TeacherStudentEntity
+  /** Nội dung lời mời để học sinh xem trước khi quyết định. */
+  async getInvite(studentId: string, teacherId: string, profileId?: string) {
+    const { teacher, profile } = await this.findInvite(studentId, teacherId, profileId);
+    return { teacherName: teacher.name, profileName: profile?.fullName ?? null };
+  }
+
+  async declineInvite(studentId: string, teacherId: string, profileId?: string) {
+    const { student, teacher, inviteUrl, profile } = await this.findInvite(studentId, teacherId, profileId);
+    await this.notificationsService.consumeAction(student.id, inviteUrl);
+    await this.notificationsService.createPersonalNotification(
+      teacher.id,
+      profile ? 'Yêu cầu liên kết bị từ chối' : 'Lời mời học bị từ chối',
+      profile
+        ? `Học sinh không đồng ý liên kết tài khoản với hồ sơ "${profile.fullName}".`
+        : `${student.name} (${student.email}) đã từ chối lời mời học.`,
+      profile ? `/teacher/students/${profile.id}` : '/teacher/students',
+      'Xem học sinh',
+    );
+    return { success: true };
+  }
+
+  /**
+   * Học sinh chấp nhận lời mời học, hoặc đồng ý liên kết với hồ sơ `profileId`.
+   * Khi liên kết, id hồ sơ không đổi nên toàn bộ lịch sử được giữ nguyên.
+   */
+  async acceptInvite(studentId: string, teacherId: string, profileId?: string) {
+    const { student, teacher, inviteUrl, profile } = await this.findInvite(studentId, teacherId, profileId);
+    const isStudentOfTeacher = Boolean(student.teachers?.some((t) => t.id === teacher.id));
+    if (!profile && isStudentOfTeacher) {
+      throw new BadRequestException('Bạn đã là học sinh của giáo viên này rồi');
+    }
+
     let teacherStudent = await this.teacherStudentRepo.findOne({
-      where: { teacherId, studentAccountId: student.id },
+      where: { teacherId: teacher.id, studentAccountId: student.id },
     });
-    if (!teacherStudent) {
+    if (profile) {
+      if (teacherStudent || profile.studentAccountId) {
+        throw new BadRequestException('Tài khoản hoặc hồ sơ này đã được liên kết trước đó');
+      }
+      profile.studentAccountId = student.id;
+      if (!profile.email) profile.email = student.email;
+      if (!profile.avatar) profile.avatar = student.avatar;
+      await this.teacherStudentRepo.save(profile);
+    } else if (!teacherStudent) {
       teacherStudent = this.teacherStudentRepo.create({
         id: `ts-${Date.now()}-${student.id.slice(-6)}-${crypto.randomBytes(3).toString('hex')}`,
-        teacherId,
+        teacherId: teacher.id,
         studentAccountId: student.id,
         fullName: student.name,
         email: student.email,
@@ -710,14 +739,22 @@ export class StudentsService {
       });
       await this.teacherStudentRepo.save(teacherStudent);
     }
+
+    // Bảng join cũ teacher_students vẫn được nhiều truy vấn dùng
+    if (!isStudentOfTeacher) {
+      student.teachers = [...(student.teachers ?? []), teacher];
+      await this.userRepo.save(student);
+    }
     await this.notificationsService.consumeAction(student.id, inviteUrl);
 
     await this.notificationsService.createPersonalNotification(
       teacher.id,
-      `Học sinh ${student.name} đã chấp nhận lời mời`,
-      `${student.name} (${student.email}) đã chấp nhận lời mời và tham gia vào danh sách học sinh của bạn.`,
-      `/teacher/students`,
-      'Xem danh sách học sinh',
+      profile ? `${student.name} đã đồng ý liên kết tài khoản` : `Học sinh ${student.name} đã chấp nhận lời mời`,
+      profile
+        ? `${student.name} (${student.email}) đã được liên kết với hồ sơ "${profile.fullName}".`
+        : `${student.name} (${student.email}) đã chấp nhận lời mời và tham gia vào danh sách học sinh của bạn.`,
+      profile ? `/teacher/students/${profile.id}` : '/teacher/students',
+      'Xem học sinh',
     );
 
     return { success: true, teacherName: teacher.name };

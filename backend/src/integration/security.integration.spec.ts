@@ -197,6 +197,37 @@ describe('Access control integration', () => {
     expect((await call(otherTeacher, 'TEACHER', 'GET', '/grading/reviews/pending')).body).toEqual([]);
   });
 
+  it('links a profile to an account only after that student agrees', async () => {
+    cleanup.unshift(
+      ['DELETE FROM teacher_student_profiles WHERE teacherId = ?', [otherTeacher]],
+      ['DELETE FROM teacher_students WHERE teacherId = ?', [otherTeacher]],
+      ['DELETE FROM notifications WHERE recipientId IN (?, ?, ?)', [otherTeacher, student, classmate]],
+    );
+    const profileId = (await call(otherTeacher, 'TEACHER', 'POST', '/teacher/students', { fullName: 'Bé An' })).body.data.id;
+    const request = (id: string) => call(otherTeacher, 'TEACHER', 'POST', `/teacher/students/${profileId}/link-account`, { emailOrAccountId: `${id}@example.test` });
+    const answer = (id: string, action: string) => call(id, 'STUDENT', 'POST', `/students/${action}-invite`, { teacherId: otherTeacher, profileId });
+    const detail = async () => (await call(otherTeacher, 'TEACHER', 'GET', `/teacher/students/${profileId}`)).body.data;
+
+    expect((await answer(student, 'accept')).status).toBe(403);
+    expect((await request(student)).status).toBe(201);
+    expect(await detail()).toMatchObject({ isExternal: true, linkPending: true, account: null });
+    expect((await answer(classmate, 'accept')).status).toBe(403);
+
+    expect((await answer(student, 'decline')).status).toBe(201);
+    expect((await detail()).linkPending).toBe(false);
+    expect((await answer(student, 'accept')).status).toBe(403);
+
+    // A request to the right person withdraws the one sent by mistake.
+    await request(student);
+    await request(classmate);
+    expect((await answer(student, 'accept')).status).toBe(403);
+    const invite = await call(classmate, 'STUDENT', 'GET', `/students/invite?teacherId=${otherTeacher}&profileId=${profileId}`);
+    expect(invite.body.data).toEqual({ teacherName: otherTeacher, profileName: 'Bé An' });
+    expect((await answer(classmate, 'accept')).status).toBe(201);
+    expect(await detail()).toMatchObject({ isExternal: false, linkPending: false, account: { id: classmate } });
+    expect((await request(student)).status).toBe(400);
+  });
+
   it('refuses 1-1 classes with strangers and joining without an invitation', async () => {
     const lesson = { classId: `private-${stranger}`, date: '2027-01-10', startTime: '08:00', endTime: '09:00' };
     expect((await call(teacher, 'TEACHER', 'POST', '/teacher/schedule', lesson)).status).toBe(404);

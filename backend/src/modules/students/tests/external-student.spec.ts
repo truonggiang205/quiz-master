@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { createFakeNotifications } from './fake-notifications.js';
 import { StudentsService } from '../students.service.js';
 import { ScheduleService } from '../../teaching/services/schedule.service.js';
 import { TuitionService } from '../../teaching/services/tuition.service.js';
@@ -379,7 +380,7 @@ describe('External Student Domain Model & Safety Verification (EXT-STU-01 -> EXT
       fakeTuitionRepo,
       fakePaymentRepo,
       { sendMail: async () => true } as any,
-      { sendNotification: async () => true } as any,
+      createFakeNotifications() as any,
     );
 
     scheduleService = new ScheduleService(
@@ -760,12 +761,15 @@ describe('External Student Domain Model & Safety Verification (EXT-STU-01 -> EXT
     });
     expect(externalStudent.isExternal).toBe(true);
 
-    const linked = await studentsService.linkAccount('teacher-1', externalStudent.id, {
-      email: 'nam@quiz.vn',
-    });
+    await studentsService.linkAccount('teacher-1', externalStudent.id, { emailOrAccountId: 'nam@quiz.vn' });
+    const pending = await studentsService.getStudentDetail('teacher-1', externalStudent.id);
+    expect(pending).toMatchObject({ isExternal: true, linkPending: true });
+    expect(pending.student.studentAccountId).toBeNull();
 
-    expect(linked.studentAccountId).toBe('student-user-1');
-    expect(linked.isExternal).toBe(false);
+    await studentsService.acceptInvite('student-user-1', 'teacher-1', externalStudent.id);
+    const linked = await studentsService.getStudentDetail('teacher-1', externalStudent.id);
+    expect(linked).toMatchObject({ isExternal: false, linkPending: false });
+    expect(linked.student.studentAccountId).toBe('student-user-1');
   });
 
   // EXT-STU-16: Reject link ADMIN account
@@ -776,7 +780,7 @@ describe('External Student Domain Model & Safety Verification (EXT-STU-01 -> EXT
 
     await expect(
       studentsService.linkAccount('teacher-1', externalStudent.id, {
-        email: 'admin@quiz.vn',
+        emailOrAccountId: 'admin@quiz.vn',
       }),
     ).rejects.toThrow(BadRequestException);
   });
@@ -789,7 +793,7 @@ describe('External Student Domain Model & Safety Verification (EXT-STU-01 -> EXT
 
     await expect(
       studentsService.linkAccount('teacher-1', externalStudent.id, {
-        email: 'tuan@quiz.vn',
+        emailOrAccountId: 'tuan@quiz.vn',
       }),
     ).rejects.toThrow(BadRequestException);
   });
@@ -802,7 +806,8 @@ describe('External Student Domain Model & Safety Verification (EXT-STU-01 -> EXT
     const originalStudentId = student.id;
 
     // Link với user
-    await studentsService.linkAccount('teacher-1', originalStudentId, { email: 'nam@quiz.vn' });
+    await studentsService.linkAccount('teacher-1', originalStudentId, { emailOrAccountId: 'nam@quiz.vn' });
+    await studentsService.acceptInvite('student-user-1', 'teacher-1', originalStudentId);
 
     // Giả sử có 1 bản ghi buổi học và học phí gắn với originalStudentId
     lessonStore.push({

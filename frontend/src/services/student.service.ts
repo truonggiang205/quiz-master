@@ -4,6 +4,8 @@ import {
   CreateExternalStudentPayload,
   UpdateTeacherStudentPayload,
   LinkAccountPayload,
+  InviteReference,
+  StudentInvite,
   StudentDetailResponse,
 } from '../types/student';
 
@@ -59,17 +61,16 @@ export const StudentService = {
   },
 
   /**
-   * Liên kết hồ sơ External Student với tài khoản QuizMaster hiện có
+   * Gửi yêu cầu liên kết hồ sơ với tài khoản QuizMaster, chờ học sinh đồng ý
    */
   linkAccount: async (
     studentId: string,
     payload: LinkAccountPayload,
-  ): Promise<TeacherStudent> => {
-    const res = await apiClient.post(
+  ): Promise<void> => {
+    await apiClient.post(
       `/teacher/students/${studentId}/link-account`,
       payload,
     );
-    return res.data.data;
   },
 
   /**
@@ -92,11 +93,17 @@ export const StudentService = {
     return res.data;
   },
 
-  acceptInvite: async (
-    teacherId: string,
-  ): Promise<{ success: boolean; teacherName: string }> => {
-    const res = await apiClient.post('/students/accept-invite', { teacherId });
+  getInvite: async (invite: InviteReference): Promise<StudentInvite> => {
+    const res = await apiClient.get('/students/invite', { params: invite });
     return res.data.data;
+  },
+
+  acceptInvite: async (invite: InviteReference): Promise<void> => {
+    await apiClient.post('/students/accept-invite', invite);
+  },
+
+  declineInvite: async (invite: InviteReference): Promise<void> => {
+    await apiClient.post('/students/decline-invite', invite);
   },
 
   removeStudent: async (studentId: string): Promise<void> => {

@@ -62,6 +62,17 @@ export interface LinkAccountPayload {
   emailOrAccountId: string;
 }
 
+/** Lời mời học, hoặc yêu cầu liên kết với một hồ sơ khi có `profileId`. */
+export interface InviteReference {
+  teacherId: string;
+  profileId?: string;
+}
+
+export interface StudentInvite {
+  teacherName: string;
+  profileName: string | null;
+}
+
 export interface StudentDetailSummary {
   totalLessons: number;
   attendedLessons: number;
@@ -76,6 +87,7 @@ export interface StudentDetailResponse {
   student: TeacherStudent;
   account: StudentAccountInfo | null;
   isExternal: boolean;
+  linkPending: boolean;
   summary: StudentDetailSummary;
   schedules: any[];
   attendance: any[];

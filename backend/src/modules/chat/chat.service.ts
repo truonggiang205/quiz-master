@@ -1,8 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, Repository } from 'typeorm';
+import { Brackets, In, Repository } from 'typeorm';
 import { ConversationEntity, MessageEntity } from '../../entities/chat.entity.js';
 import { UserEntity } from '../../entities/user.entity.js';
+
+const MAX_CONVERSATIONS = 100;
+export const MESSAGE_PAGE_SIZE = 50;
 
 /** The only account fields a chat partner may receive. */
 function toChatUser(user: UserEntity) {
@@ -20,39 +23,52 @@ export class ChatService {
     private readonly userRepo: Repository<UserEntity>,
   ) {}
 
-  async getConversations(userId: string) {
-    // Note: SQLite JSON querying is limited in simple-json, so we fetch all and filter in memory if needed.
-    // Or we use Like('%userId%') which is hacky but works for UUIDs in simple-json arrays.
-    const allConvs = await this.convRepo.find({
-      order: { lastMessageAt: 'DESC' },
+  /** Conversations that include every given user, most recent first. */
+  private conversationsOf(...userIds: string[]) {
+    const qb = this.convRepo.createQueryBuilder('conv').orderBy('conv.lastMessageAt', 'DESC');
+    // participants is stored as text: ["id1","id2"]
+    userIds.forEach((id, i) => {
+      qb.andWhere(`conv.participants LIKE :user${i}`, { [`user${i}`]: `%"${id.replace(/[\\%_]/g, '\\$&')}"%` });
     });
+    return qb;
+  }
 
-    const userConvs = allConvs.filter(c => c.participants.includes(userId));
+  async getConversations(userId: string) {
+    const conversations = await this.conversationsOf(userId).take(MAX_CONVERSATIONS).getMany();
+    if (conversations.length === 0) return [];
 
-    // Map other participant data
-    const result = [];
-    for (const conv of userConvs) {
-      const otherId = conv.participants.find(id => id !== userId);
-      const otherUser = otherId ? await this.userRepo.findOneBy({ id: otherId }) : null;
-      
-      const lastMessage = await this.msgRepo.findOne({
-        where: { conversationId: conv.id },
-        order: { createdAt: 'DESC' },
-      });
+    const ids = conversations.map((conv) => conv.id);
+    const otherIdOf = (conv: ConversationEntity) => conv.participants.find((id) => id !== userId);
+    const [users, lastMessages, unreadRows] = await Promise.all([
+      this.userRepo.findBy({ id: In(conversations.map(otherIdOf).filter((id) => id !== undefined)) }),
+      this.msgRepo
+        .createQueryBuilder('msg')
+        .where('msg.conversationId IN (:...ids)', { ids })
+        .andWhere('msg.createdAt = (SELECT MAX(m.createdAt) FROM messages m WHERE m.conversationId = msg.conversationId)')
+        .getMany(),
+      this.msgRepo
+        .createQueryBuilder('msg')
+        .select('msg.conversationId', 'conversationId')
+        .addSelect('COUNT(*)', 'unread')
+        .where('msg.conversationId IN (:...ids)', { ids })
+        .andWhere('msg.senderId != :userId', { userId })
+        .andWhere('msg.isRead = false')
+        .groupBy('msg.conversationId')
+        .getRawMany<{ conversationId: string; unread: string }>(),
+    ]);
+    const userById = new Map(users.map((user) => [user.id, user]));
+    const lastMessageOf = new Map(lastMessages.map((message) => [message.conversationId, message]));
+    const unreadOf = new Map(unreadRows.map((row) => [row.conversationId, Number(row.unread)]));
 
-      const unreadCount = await this.msgRepo.count({
-        where: { conversationId: conv.id, senderId: otherId, isRead: false },
-      });
-
-      result.push({
+    return conversations.map((conv) => {
+      const otherUser = userById.get(otherIdOf(conv) ?? '');
+      return {
         ...conv,
         otherUser: otherUser ? toChatUser(otherUser) : null,
-        lastMessage,
-        unreadCount,
-      });
-    }
-
-    return result;
+        lastMessage: lastMessageOf.get(conv.id) ?? null,
+        unreadCount: unreadOf.get(conv.id) ?? 0,
+      };
+    });
   }
 
   private async findOwnConversation(userId: string, conversationId: string) {
@@ -75,7 +91,11 @@ export class ChatService {
     return conv.participants.find((id) => id !== userId) ?? null;
   }
 
-  async getMessages(userId: string, conversationId: string) {
+  /**
+   * One page of messages in chronological order: the newest ones, or the ones
+   * just before message `before`.
+   */
+  async getMessages(userId: string, conversationId: string, before?: string) {
     if (!(await this.findOwnConversation(userId, conversationId))) {
       throw new NotFoundException('Không tìm thấy cuộc hội thoại');
     }
@@ -83,11 +103,21 @@ export class ChatService {
     // Mark messages from other as read
     await this.markAsRead(userId, conversationId);
 
-    const messages = await this.msgRepo.find({
-      where: { conversationId },
-      order: { createdAt: 'ASC' },
-      relations: { sender: true },
-    });
+    const qb = this.msgRepo
+      .createQueryBuilder('msg')
+      .leftJoinAndSelect('msg.sender', 'sender')
+      .where('msg.conversationId = :conversationId', { conversationId })
+      .orderBy('msg.createdAt', 'DESC')
+      .addOrderBy('msg.id', 'DESC')
+      .take(MESSAGE_PAGE_SIZE);
+    if (before) {
+      // Compared inside MySQL: a JS Date would drop the microseconds of createdAt.
+      qb.andWhere(
+        '(msg.createdAt, msg.id) < (SELECT m.createdAt, m.id FROM messages m WHERE m.id = :before AND m.conversationId = :conversationId)',
+        { before },
+      );
+    }
+    const messages = (await qb.getMany()).reverse();
     return messages.map((message) => ({ ...message, sender: message.sender ? toChatUser(message.sender) : null }));
   }
 
@@ -101,17 +131,7 @@ export class ChatService {
       throw new NotFoundException('Không tìm thấy người nhận');
     }
 
-    let conv = null;
-    const allConvs = await this.convRepo.find({
-      order: { lastMessageAt: 'DESC' }
-    });
-    for (const c of allConvs) {
-      if (c.participants.includes(senderId) && c.participants.includes(receiverId)) {
-        conv = c;
-        break;
-      }
-    }
-
+    let conv = await this.conversationsOf(senderId, receiverId).getOne();
     if (!conv) {
       conv = this.convRepo.create({
         participants: [senderId, receiverId],

@@ -28,8 +28,12 @@ export class ChatController {
   }
 
   @Get('conversations/:id/messages')
-  async getMessages(@CurrentUser() user: UserEntity, @Param('id') convId: string) {
-    const data = await this.chatService.getMessages(user.id, convId);
+  async getMessages(
+    @CurrentUser() user: UserEntity,
+    @Param('id') convId: string,
+    @Query('before') before?: string,
+  ) {
+    const data = await this.chatService.getMessages(user.id, convId, before);
     return createSuccessResponse(data);
   }
 

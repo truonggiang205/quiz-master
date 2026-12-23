@@ -1,12 +1,15 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Brackets, Repository } from 'typeorm';
 import {
   NotificationEntity,
   NotificationType,
   NotificationTargetRole,
 } from '../../entities/notification.entity.js';
 import { UserEntity } from '../../entities/user.entity.js';
+
+/** The bell shows recent notifications only. */
+const MAX_NOTIFICATIONS = 100;
 
 @Injectable()
 export class NotificationsService {
@@ -17,39 +20,39 @@ export class NotificationsService {
     private readonly userRepo: Repository<UserEntity>,
   ) {}
 
+  /** Personal notifications of this user plus the general ones for their role. */
+  private visibleTo(userId: string, role: string) {
+    const targetRole = role === 'TEACHER' ? NotificationTargetRole.TEACHER : NotificationTargetRole.STUDENT;
+    return new Brackets((where) => {
+      where
+        .where('(type = :personal AND recipientId = :userId)', { personal: NotificationType.PERSONAL, userId })
+        .orWhere('(type = :general AND targetRole IN (:...targetRoles))', {
+          general: NotificationType.GENERAL,
+          targetRoles: [NotificationTargetRole.ALL, targetRole],
+        });
+    });
+  }
+
+  /** Adds the user to readBy in one statement, so two people reading at once do not overwrite each other. */
+  private addReader(userId: string) {
+    return this.notificationRepo
+      .createQueryBuilder()
+      .update(NotificationEntity)
+      .set({ readBy: () => "JSON_ARRAY_APPEND(IF(JSON_VALID(readBy), readBy, '[]'), '$', :userId)" })
+      .where("NOT JSON_CONTAINS(IF(JSON_VALID(readBy), readBy, '[]'), JSON_QUOTE(:userId))", { userId });
+  }
+
   async getUserNotifications(userId: string, role: string) {
-    const notifications = await this.notificationRepo.find({
-      order: { createdAt: 'DESC' },
-    });
-
-    const userRoleEnum = role === 'TEACHER' ? NotificationTargetRole.TEACHER : NotificationTargetRole.STUDENT;
-
-    // Filter relevant notifications
-    const relevant = notifications.filter(n => {
-      if (n.type === NotificationType.PERSONAL && n.recipientId === userId) {
-        return true;
-      }
-      if (n.type === NotificationType.GENERAL && (n.targetRole === NotificationTargetRole.ALL || n.targetRole === userRoleEnum)) {
-        return true;
-      }
-      return false;
-    });
-
-    // Map to add `isRead` flag for this specific user
-    return relevant.map(n => {
-      // Safely parse readBy array (fallback for DB issues)
-      let readByArray: string[] = [];
-      try {
-        readByArray = typeof n.readBy === 'string' ? JSON.parse(n.readBy) : (n.readBy || []);
-      } catch (e) {
-        readByArray = [];
-      }
-
-      return {
-        ...n,
-        isRead: readByArray.includes(userId),
-      };
-    });
+    const notifications = await this.notificationRepo
+      .createQueryBuilder('notification')
+      .where(this.visibleTo(userId, role))
+      .orderBy('notification.createdAt', 'DESC')
+      .take(MAX_NOTIFICATIONS)
+      .getMany();
+    return notifications.map(({ readBy, ...notification }) => ({
+      ...notification,
+      isRead: Array.isArray(readBy) && readBy.includes(userId),
+    }));
   }
 
   async markAsRead(userId: string, notificationId: string) {
@@ -57,43 +60,12 @@ export class NotificationsService {
     if (!notification || (notification.type === NotificationType.PERSONAL && notification.recipientId !== userId)) {
       throw new NotFoundException('Không tìm thấy thông báo');
     }
-
-    let readByArray: string[] = [];
-    try {
-      readByArray = typeof notification.readBy === 'string' ? JSON.parse(notification.readBy) : (notification.readBy || []);
-    } catch (e) {
-      readByArray = [];
-    }
-
-    if (!readByArray.includes(userId)) {
-      readByArray.push(userId);
-      notification.readBy = readByArray;
-      await this.notificationRepo.save(notification);
-    }
-
+    await this.addReader(userId).andWhere('id = :notificationId', { notificationId }).execute();
     return { success: true };
   }
 
   async markAllAsRead(userId: string, role: string) {
-    const notifications = await this.getUserNotifications(userId, role);
-    const unread = notifications.filter(n => !n.isRead);
-
-    for (const n of unread) {
-      const entity = await this.notificationRepo.findOneBy({ id: n.id });
-      if (entity) {
-        let readByArray: string[] = [];
-        try {
-          readByArray = typeof entity.readBy === 'string' ? JSON.parse(entity.readBy) : (entity.readBy || []);
-        } catch (e) {
-          readByArray = [];
-        }
-        if (!readByArray.includes(userId)) {
-          readByArray.push(userId);
-          entity.readBy = readByArray;
-          await this.notificationRepo.save(entity);
-        }
-      }
-    }
+    await this.addReader(userId).andWhere(this.visibleTo(userId, role)).execute();
     return { success: true };
   }
 

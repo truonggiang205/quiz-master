@@ -224,7 +224,7 @@ test.describe('Teacher Module — Class Management & Student List (TC-TCH-CLASS)
 
   test('TC-TCH-CLASS-007: Authorization Security — Backend chặn 403 Forbidden khi giáo viên truy cập lớp học của giáo viên khác', async () => {
     const otherTeacherApi = await ApiHelper.create();
-    await otherTeacherApi.login('other_teacher@quizmaster.com', 'Password@123');
+    await otherTeacherApi.login(TEST_USERS.OTHER_TEACHER.email, TEST_USERS.OTHER_TEACHER.password);
 
     // Giáo viên khác cố gắng truy cập chi tiết lớp createdClassId
     const detailRes = await otherTeacherApi.get(`/classrooms/${createdClassId}`);

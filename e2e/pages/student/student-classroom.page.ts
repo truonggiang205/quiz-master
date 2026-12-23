@@ -17,8 +17,8 @@ export class StudentClassroomPage extends BasePage {
     super(page);
     this.heading = page.locator('h1').filter({ hasText: /Lớp học của tôi/i });
     this.openJoinModalBtn = page.getByRole('button', { name: /Tham gia lớp|Nhập mã lớp học/i }).first();
-    this.joinModal = page.locator('.fixed.inset-0.z-50').filter({ hasText: /Tham gia lớp học/i });
-    this.inviteCodeInput = this.joinModal.locator('input[placeholder*="MATH-A8F2"]');
+    this.joinModal = page.locator('.fixed.inset-0').filter({ hasText: /Tham gia lớp học/i });
+    this.inviteCodeInput = this.joinModal.getByLabel('Mã lớp học');
     this.submitJoinBtn = this.joinModal.getByRole('button', { name: /Tham gia ngay/i });
     this.cancelJoinBtn = this.joinModal.getByRole('button', { name: /Hủy/i });
 

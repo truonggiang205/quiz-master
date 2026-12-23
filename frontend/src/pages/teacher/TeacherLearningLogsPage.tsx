@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { vietnamMonth } from '../../utils/date.util';
+import { notify } from '../../utils/notification.util';
 import { TeachingService } from '../../services/teaching.service';
 import { ClassroomService } from '../../services/classroom.service';
 import { Modal } from '../../components/common/Modal';
@@ -33,6 +34,7 @@ import { resolveAvatarUrl } from '../../utils/avatar.util';
 import type { LearningLog, Lesson, SaveLearningLogPayload } from '../../types/teaching';
 import type { Classroom } from '../../types/classroom';
 import { useSearchParams } from 'react-router-dom';
+import { downloadBlob } from '../../utils/download.util';
 
 interface RosterStudent {
   id: string;
@@ -646,17 +648,10 @@ export const TeacherLearningLogsPage: React.FC = () => {
       }
       fileName += '.xlsx';
 
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
+      downloadBlob(blob, fileName);
     } catch (err) {
       console.error('Failed to export logs', err);
-      alert('Không thể xuất file Excel');
+      notify.error('Không thể xuất file Excel');
     }
   };
 
@@ -672,7 +667,7 @@ export const TeacherLearningLogsPage: React.FC = () => {
       setImportResult(res);
       fetchLogs();
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Lỗi khi nhập file Excel');
+      notify.error('Lỗi khi nhập file Excel', err.response?.data?.message);
     } finally {
       setImporting(false);
     }
@@ -724,7 +719,7 @@ export const TeacherLearningLogsPage: React.FC = () => {
       setIsImagePreviewOpen(true);
     } catch (err) {
       console.error('Failed to generate log image', err);
-      alert('Không thể tạo ảnh nhật ký học tập');
+      notify.error('Không thể tạo ảnh nhật ký học tập');
     } finally {
       setIsExportingImage(false);
     }

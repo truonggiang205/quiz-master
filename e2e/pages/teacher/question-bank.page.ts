@@ -23,7 +23,7 @@ export class QuestionBankPage extends BasePage {
     this.bulkDeleteBtn = page.getByRole('button', { name: /Xoá .* mục/i });
     this.emptyNotice = page.locator('text=Chưa có câu hỏi nào trong môn học này');
 
-    this.deleteModal = page.locator('.fixed.inset-0.z-50').filter({ hasText: /Xoá câu hỏi/i });
+    this.deleteModal = page.locator('.fixed.inset-0').filter({ hasText: /Xoá câu hỏi/i });
     this.modalConfirmBtn = this.deleteModal.getByRole('button', { name: 'Xoá' });
     this.modalCancelBtn = this.deleteModal.getByRole('button', { name: 'Hủy bỏ' });
   }

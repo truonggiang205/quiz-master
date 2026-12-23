@@ -103,13 +103,14 @@ test.describe('Student Module — Submission & Score Calculation', () => {
     expect(startRes.status).toBe(400);
     expect(startRes.body?.message).toContain('Bạn đã hết số lần làm bài cho phép');
 
-    // Học sinh thử gọi lại API submitQuiz
+    // Nộp bài bằng một lượt làm không do server cấp
     const submitRes = await studentApi.post(`/quizzes/${subQuizId}/submit`, {
+      attemptId: 'attempt-khong-ton-tai',
       answers: [],
       timeUsedSeconds: 60,
     });
-    expect(submitRes.status).toBe(400);
-    expect(submitRes.body?.message).toContain('Bạn đã hết số lần làm bài cho phép');
+    expect(submitRes.status).toBe(403);
+    expect(submitRes.body?.message).toContain('Attempt không hợp lệ');
   });
 
   test('TC-STU-016: Hệ thống tính toán điểm số chính xác dựa trên câu trả lời', async ({ page }) => {

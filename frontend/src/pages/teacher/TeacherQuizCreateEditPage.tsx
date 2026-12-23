@@ -239,26 +239,39 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
   useEffect(() => {
     if (!isEditorReady || hasCheckedLocalDraftRef.current) return;
     hasCheckedLocalDraftRef.current = true;
-    try {
-      const rawDraft = window.localStorage.getItem(localDraftKey);
-      if (!rawDraft) return;
-      const draft = JSON.parse(rawDraft);
-      if (!draft?.savedAt || !draft?.data || !window.confirm(`Có bản nháp cục bộ được lưu lúc ${new Date(draft.savedAt).toLocaleString('vi-VN')}. Khôi phục bản nháp này?`)) return;
-      const data = draft.data;
-      setTitle(data.title || ''); setDescription(data.description || ''); setSubject(data.subject || '');
-      setMode(data.mode || 'QUIZ'); setDurationMinutes(data.durationMinutes || 45);
-      setTotalAttempts(data.totalAttempts || 1); setTotalPoints(data.totalPoints || 1000);
-      setShuffleQuestions(!!data.shuffleQuestions); setShuffleAnswers(!!data.shuffleAnswers);
-      setShowScoreImmediately(!!data.showScoreImmediately); setShowCorrectAnswers(!!data.showCorrectAnswers); setShowExplanation(!!data.showExplanation);
-      setAssignMode(data.assignMode || 'CLASS'); setClassId(data.classId || ''); setAssignedStudentIds(data.assignedStudentIds || []);
-      setStartTime(data.startTime || ''); setEndTime(data.endTime || ''); setReleaseMode(data.releaseMode || 'AFTER_SUBMISSION');
-      setCustomReleaseDate(data.customReleaseDate || ''); setQuestions(data.questions || []);
-      setHasUnsavedChanges(true);
-    } catch {
-      // A malformed or quota-truncated draft must never prevent the editor opening.
-      window.localStorage.removeItem(localDraftKey);
-    }
+    const offerLocalDraft = async () => {
+      try {
+        const rawDraft = window.localStorage.getItem(localDraftKey);
+        if (!rawDraft) return;
+        const draft = JSON.parse(rawDraft);
+        if (!draft?.savedAt || !draft?.data) return;
+        const confirmed = await useUiStore.getState().confirm({
+          title: 'Khôi phục bản nháp?',
+          description: `Có bản nháp cục bộ được lưu lúc ${new Date(draft.savedAt).toLocaleString('vi-VN')}. Khôi phục bản nháp này?`,
+          confirmText: 'Khôi phục',
+          cancelText: 'Bỏ qua',
+        });
+        if (!confirmed) return;
+        const data = draft.data;
+        setTitle(data.title || ''); setDescription(data.description || ''); setSubject(data.subject || '');
+        setMode(data.mode || 'QUIZ'); setDurationMinutes(data.durationMinutes || 45);
+        setTotalAttempts(data.totalAttempts || 1); setTotalPoints(data.totalPoints || 1000);
+        setShuffleQuestions(!!data.shuffleQuestions); setShuffleAnswers(!!data.shuffleAnswers);
+        setShowScoreImmediately(!!data.showScoreImmediately); setShowCorrectAnswers(!!data.showCorrectAnswers); setShowExplanation(!!data.showExplanation);
+        setAssignMode(data.assignMode || 'CLASS'); setClassId(data.classId || ''); setAssignedStudentIds(data.assignedStudentIds || []);
+        setStartTime(data.startTime || ''); setEndTime(data.endTime || ''); setReleaseMode(data.releaseMode || 'AFTER_SUBMISSION');
+        setCustomReleaseDate(data.customReleaseDate || ''); setQuestions(data.questions || []);
+        setHasUnsavedChanges(true);
+      } catch {
+        // A malformed or quota-truncated draft must never prevent the editor opening.
+        window.localStorage.removeItem(localDraftKey);
+      }
+    };
+    void offerLocalDraft();
   }, [isEditorReady, localDraftKey]);
+
+  // Leaving the page must not leave the draft question open over the next one.
+  useEffect(() => () => useUiStore.getState().hideConfirm(), []);
 
   useEffect(() => {
     if (!isEditorReady || !hasUnsavedChanges) return;
@@ -348,6 +361,10 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
       }
 
       if (q.type === 'MULTIPLE_TRUE_FALSE') {
+        if (q.options.some(o => o.text?.trim() && typeof o.isCorrect !== 'boolean')) {
+          addToast({ type: 'error', title: 'Chưa chọn Đúng/Sai', message: `Câu hỏi số ${i + 1} còn nhận định chưa chọn Đúng hoặc Sai.` });
+          return;
+        }
         if (q.options.length < 2 || q.options.some(o => !o.id?.trim() || !o.text?.trim() || typeof o.isCorrect !== 'boolean') || new Set(q.options.map(o => o.id)).size !== q.options.length) {
           addToast({ type: 'error', title: `Câu ${i + 1} cần ít nhất hai nhận định hợp lệ và ID duy nhất` });
           return;
@@ -1065,6 +1082,7 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
               <div>
                 {availableGroupClasses.length > 0 ? (
                   <select
+                    aria-label="Lớp nhận đề"
                     value={classId}
                     onChange={e => setClassId(e.target.value)}
                     className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 text-xs text-slate-900 dark:text-white focus:outline-none"

@@ -13,7 +13,7 @@ export class BasePage {
     this.page = page;
     this.toastContainer = page.locator('.fixed.top-5, .fixed.bottom-5, [role="alert"]').first();
     this.toastHeading = this.toastContainer.locator('h4');
-    this.confirmModal = page.locator('[role="dialog"], .fixed.inset-0.z-50');
+    this.confirmModal = page.locator('[role="dialog"], [role="alertdialog"]');
     this.modalConfirmBtn = page.getByRole('button', { name: /xác nhận|đồng ý|tiếp tục|xóa|lưu/i });
     this.modalCancelBtn = page.getByRole('button', { name: /hủy|đóng|quay lại/i });
     this.themeToggleBtn = page.locator('button').filter({ has: page.locator('svg.lucide-sun, svg.lucide-moon') }).first();

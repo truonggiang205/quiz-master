@@ -3,6 +3,7 @@ import { adminService } from '../../services/admin.service';
 import { User } from '../../types/user';
 import { useUiStore } from '../../stores/ui.store';
 import { withNotification } from '../../utils/notification.util';
+import { Modal } from '../../components/common/Modal';
 import { Badge } from '../../components/common/Badge';
 import { Search, Lock, Unlock, KeyRound } from 'lucide-react';
 import { formatUserName } from '../../utils/user.utils';
@@ -13,6 +14,8 @@ export const UserManagementPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('');
+  const [resetTarget, setResetTarget] = useState<User | null>(null);
+  const [newPassword, setNewPassword] = useState('');
   const { addToast, confirm } = useUiStore();
 
   const loadUsers = async () => {
@@ -67,13 +70,21 @@ export const UserManagementPage: React.FC = () => {
     }
   };
 
-  const handleResetPassword = async (id: string, role: string) => {
-    if (role === 'ADMIN') {
+  const openResetPassword = (user: User) => {
+    if (user.role === 'ADMIN') {
       addToast({ type: 'error', title: 'Không thể reset mật khẩu Admin' });
       return;
     }
-    const newPass = window.prompt('Nhập mật khẩu mới, ít nhất 6 ký tự (để trống để hệ thống tự tạo mật khẩu ngẫu nhiên):', '');
-    if (newPass === null) return; // Cancelled
+    setNewPassword('');
+    setResetTarget(user);
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    const { id } = resetTarget;
+    const newPass = newPassword;
+    setResetTarget(null);
 
     try {
       await withNotification(
@@ -185,7 +196,7 @@ export const UserManagementPage: React.FC = () => {
                     </td>
                     <td className="px-6 py-4 text-right space-x-2">
                       <button
-                        onClick={() => handleResetPassword(u.id, u.role)}
+                        onClick={() => openResetPassword(u)}
                         disabled={u.role === 'ADMIN'}
                         className="p-2 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50"
                         title="Đặt lại mật khẩu"
@@ -212,6 +223,49 @@ export const UserManagementPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      <Modal
+        isOpen={!!resetTarget}
+        onClose={() => setResetTarget(null)}
+        onSubmit={handleResetPassword}
+        title="Đặt lại mật khẩu"
+        description={resetTarget?.email}
+        maxWidth="md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setResetTarget(null)}
+              className="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+            >
+              Hủy bỏ
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-sky-600 hover:bg-sky-700 text-white transition-colors"
+            >
+              Đặt lại
+            </button>
+          </>
+        }
+      >
+        <label htmlFor="reset-password" className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
+          Mật khẩu mới
+        </label>
+        <input
+          id="reset-password"
+          type="text"
+          autoComplete="off"
+          autoFocus
+          minLength={6}
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+          className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+        />
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Ít nhất 6 ký tự. Để trống để hệ thống tự tạo mật khẩu ngẫu nhiên.
+        </p>
+      </Modal>
     </div>
   );
 };

@@ -160,10 +160,8 @@ test.describe('Batch 4 — Essay Auto/Manual Grading & Question Image Rendering'
     test.skip(!autoGradedQuizId, 'Chưa có đề thi');
 
     // Bắt đầu làm bài
-    await studentApi.post(`/quizzes/${autoGradedQuizId}/start`);
-
     // Nộp bài với câu trả lời tự luận đúng: "Thành phố Hà Nội"
-    const submitRes = await studentApi.post(`/quizzes/${autoGradedQuizId}/submit`, {
+    const submitRes = await studentApi.takeQuiz(autoGradedQuizId, {
       answers: [
         {
           questionId: essayQAutoId,
@@ -195,9 +193,7 @@ test.describe('Batch 4 — Essay Auto/Manual Grading & Question Image Rendering'
   test('TC-B4-003: Học sinh nộp bài tự luận CÓ ĐIỀN ĐÁP ÁN nhưng trả lời SAI — Hệ thống tự động chấm 0 điểm', async () => {
     test.skip(!autoGradedQuizId, 'Chưa có đề thi');
 
-    await studentApi.post(`/quizzes/${autoGradedQuizId}/start`);
-
-    const submitRes = await studentApi.post(`/quizzes/${autoGradedQuizId}/submit`, {
+    const submitRes = await studentApi.takeQuiz(autoGradedQuizId, {
       answers: [
         {
           questionId: essayQAutoId,
@@ -218,9 +214,7 @@ test.describe('Batch 4 — Essay Auto/Manual Grading & Question Image Rendering'
   test('TC-B4-004: Giáo viên tạo đề tự luận KHÔNG ĐIỀN ĐÁP ÁN — Học sinh làm xong KHÔNG được tự động chấm (chờ giáo viên chấm)', async () => {
     test.skip(!manualGradedQuizId, 'Chưa có đề thi');
 
-    await studentApi.post(`/quizzes/${manualGradedQuizId}/start`);
-
-    const submitRes = await studentApi.post(`/quizzes/${manualGradedQuizId}/submit`, {
+    const submitRes = await studentApi.takeQuiz(manualGradedQuizId, {
       answers: [
         {
           questionId: essayQManualId,
@@ -237,7 +231,9 @@ test.describe('Batch 4 — Essay Auto/Manual Grading & Question Image Rendering'
 
     // Vì giáo viên không điền đáp án chấm, isCorrect phải là undefined (chờ chấm thủ công)
     expect(essayAns.isCorrect).toBeUndefined();
-    expect(essayAns.scoreAwarded).toBe(0);
+    // và chưa có điểm nào được báo cho học sinh trước khi giáo viên chấm
+    expect(essayAns.scoreAwarded).toBeUndefined();
+    expect(subData.canViewScore).toBe(false);
 
     // Kiểm tra danh sách bài nộp của học sinh: isFullyGraded = false
     const mySubsRes = await studentApi.get('/student/submissions');
@@ -336,10 +332,8 @@ test.describe('Batch 4 — Essay Auto/Manual Grading & Question Image Rendering'
     const mcQuestion = questionsRes.body?.data?.find((q: any) => q.type === 'SINGLE_CHOICE');
     const correctOpt = mcQuestion.options?.find((o: any) => o.isCorrect);
 
-    await studentApi.post(`/quizzes/${autoGradedQuizId}/start`);
-
     // Học sinh làm: Câu tự luận ĐÚNG (+500đ) và Câu trắc nghiệm ĐÚNG (+500đ)
-    const submitRes = await studentApi.post(`/quizzes/${autoGradedQuizId}/submit`, {
+    const submitRes = await studentApi.takeQuiz(autoGradedQuizId, {
       answers: [
         {
           questionId: essayQAutoId,

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { STORAGE_PATHS, TEST_CONFIG } from '../../utils/constants';
+import { STORAGE_PATHS, TEST_CONFIG, TEST_USERS } from '../../utils/constants';
 import { ApiHelper } from '../../utils/api-helper';
 
 test.describe('Phân hệ Phân quyền & Điều hướng bảo vệ (RBAC & Route Guards)', () => {
@@ -59,7 +59,7 @@ test.describe('Phân hệ Phân quyền & Điều hướng bảo vệ (RBAC & Ro
 
       // 2. Đăng nhập bằng tài khoản Teacher, sau đó gọi API Admin
       const apiHelper = await ApiHelper.create();
-      await apiHelper.login(process.env.E2E_TEACHER_EMAIL || 'teacher@quizmaster.com', 'Password@123');
+      await apiHelper.login(TEST_USERS.TEACHER.email, TEST_USERS.TEACHER.password);
 
       const teacherCallAdmin = await apiHelper.get('/admin/users');
       expect(teacherCallAdmin.status).toBe(403);

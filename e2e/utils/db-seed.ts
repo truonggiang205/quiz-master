@@ -2,6 +2,7 @@ import mysql from 'mysql2/promise';
 import bcrypt from 'bcrypt';
 import dotenv from 'dotenv';
 import path from 'path';
+import { TEST_USERS } from './constants';
 import { verifyE2eDatabaseIdentity } from './test-environment';
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
@@ -32,6 +33,12 @@ export async function seedTestAccounts() {
         role: 'TEACHER',
       },
       {
+        email: TEST_USERS.OTHER_TEACHER.email,
+        password: TEST_USERS.OTHER_TEACHER.password,
+        name: 'Giáo Viên Khác E2E',
+        role: 'TEACHER',
+      },
+      {
         email: process.env.E2E_STUDENT_EMAIL || 'e2e-student@quizmaster.test',
         password: process.env.E2E_STUDENT_PASSWORD || 'Password@123',
         name: 'Học Sinh Kiểm Thử E2E',
@@ -51,7 +58,7 @@ export async function seedTestAccounts() {
       }
 
       const hashedPassword = await bcrypt.hash(acc.password, 10);
-      const userId = `${acc.role.toLowerCase()}-${Date.now()}`;
+      const userId = `${acc.role.toLowerCase()}-${Date.now()}-${accounts.indexOf(acc)}`;
       const now = new Date();
 
       await connection.execute(

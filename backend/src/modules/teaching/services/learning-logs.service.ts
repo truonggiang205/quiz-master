@@ -18,7 +18,7 @@ import {
 } from '../dto/learning-log.dto.js';
 import { parseLearningLogRows } from '../utils/learning-logs-import.util.js';
 import { resolveStudentProfile } from '../utils/student-profile.util.js';
-import * as xlsx from 'xlsx';
+import { readFirstSheet } from '../../../common/utils/excel.util.js';
 import ExcelJS from 'exceljs';
 import crypto from 'crypto';
 import {
@@ -342,13 +342,7 @@ export class LearningLogsService {
     teacherId: string,
     fileBuffer: Buffer,
   ): Promise<{ successCount: number; errors: string[] }> {
-    const workbook = xlsx.read(fileBuffer, { type: 'buffer' });
-    const sheetName = workbook.SheetNames[0];
-    if (!sheetName) {
-      throw new BadRequestException('File Excel không có dữ liệu');
-    }
-
-    const rows = parseLearningLogRows(workbook.Sheets[sheetName]);
+    const rows = parseLearningLogRows(await readFirstSheet(fileBuffer));
     if (!rows) {
       throw new BadRequestException(
         'Không tìm thấy dòng tiêu đề. File cần có cột "Ngày" và cột "Nội dung" hoặc "Email"',

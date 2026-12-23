@@ -5,16 +5,17 @@ import { submissionService } from '../../services/submission.service';
 import { ClassroomService } from '../../services/classroom.service';
 import { StudentService } from '../../services/student.service';
 import { Classroom } from '../../types/classroom';
-import { User } from '../../types/user';
 import { Question } from '../../types/question';
 import { QuestionBuilder } from '../../components/teacher/QuestionBuilder';
 import { useUiStore } from '../../stores/ui.store';
 import { uploadService } from '../../services/upload.service';
-import { ArrowLeft, Save, Sparkles, CheckCircle2, Clock, Calendar, Users, Database, Search, ExternalLink, BookmarkPlus, AlertTriangle } from 'lucide-react';
-import Latex from 'react-latex-next';
+import { ArrowLeft, Save, Sparkles, CheckCircle2, BookmarkPlus, AlertTriangle } from 'lucide-react';
 import { rebalance } from '../../utils/points.util';
 import { NumberInput } from '../../components/common/NumberInput';
-import { Modal } from '../../components/common/Modal';
+import { QuizAudienceSettings } from '../../components/teacher/quiz-editor/QuizAudienceSettings';
+import { AnswerReleaseSettings } from '../../components/teacher/quiz-editor/AnswerReleaseSettings';
+import { BankImportModal } from '../../components/teacher/quiz-editor/BankImportModal';
+import { SaveToBankModal } from '../../components/teacher/quiz-editor/SaveToBankModal';
 
 const hasAutomaticEssayGrading = (question: Question) => {
   if (question.type !== 'ESSAY') return true;
@@ -1052,196 +1053,31 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
         </div>
 
         {/* Assignment & Deadlines */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-100 dark:border-slate-800">
-          <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-              <h3 className="text-sm font-bold text-slate-800 dark:text-white">Đối tượng tham gia</h3>
-            </div>
-            
-            <div className="flex gap-2 mb-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setAssignMode('CLASS');
-                  setAssignedStudentIds([]);
-                }}
-                className={`flex-1 py-2 px-3 text-xs font-bold rounded-lg border transition-colors ${assignMode === 'CLASS' ? 'bg-sky-600 text-white border-sky-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'}`}
-              >Theo Lớp</button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAssignMode('STUDENTS');
-                  setClassId('');
-                }}
-                className={`flex-1 py-2 px-3 text-xs font-bold rounded-lg border transition-colors ${assignMode === 'STUDENTS' ? 'bg-sky-600 text-white border-sky-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'}`}
-              >Học sinh 1-1</button>
-            </div>
-
-            {assignMode === 'CLASS' && (
-              <div>
-                {availableGroupClasses.length > 0 ? (
-                  <select
-                    aria-label="Lớp nhận đề"
-                    value={classId}
-                    onChange={e => setClassId(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 text-xs text-slate-900 dark:text-white focus:outline-none"
-                  >
-                    <option value="">-- Chọn lớp học --</option>
-                    {availableGroupClasses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
-                ) : (
-                  <p className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400">
-                    Chưa có lớp học nhóm. Hãy chọn “Học sinh 1-1” để giao đề riêng, việc này không tạo thêm lớp.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {assignMode === 'STUDENTS' && (
-              <div className="max-h-40 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-xl p-2 bg-slate-50 dark:bg-slate-900/50 space-y-1">
-                {availableStudents.length === 0 ? (
-                  <p className="text-xs text-slate-500 text-center py-4">Chưa có học sinh 1-1 nào trong danh bạ</p>
-                ) : (
-                  availableStudents.map(student => (
-                    <label key={student.id} className={`flex items-center gap-2 p-2 rounded-lg ${student.studentAccountId ? 'hover:bg-white dark:hover:bg-slate-800 cursor-pointer' : 'opacity-55 cursor-not-allowed'}`}>
-                      <input 
-                        type="checkbox"
-                        checked={Boolean(student.studentAccountId && (
-                          assignedStudentIds.includes(student.studentAccountId) || assignedStudentIds.includes(student.id)
-                        ))}
-                        disabled={!student.studentAccountId}
-                        onChange={(e) => {
-                          const accountId = student.studentAccountId;
-                          if (!accountId) return;
-                          if (e.target.checked) setAssignedStudentIds([...assignedStudentIds, accountId]);
-                          else setAssignedStudentIds(assignedStudentIds.filter(id => id !== accountId && id !== student.id));
-                        }}
-                        className="rounded text-sky-600 focus:ring-sky-400"
-                      />
-                      <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                        {student.name} ({student.email}){!student.studentAccountId ? ' — chưa liên kết tài khoản' : ''}
-                      </span>
-                    </label>
-                  ))
-                )}
-              </div>
-            )}
-            <p className={`text-[11px] leading-relaxed ${(assignMode === 'CLASS' ? classId : assignedStudentIds.length) ? 'text-slate-500 dark:text-slate-400' : 'text-amber-700 dark:text-amber-300'}`}>
-              {assignMode === 'CLASS'
-                ? (classId ? `Đề sẽ được giao cho lớp ${availableGroupClasses.find(item => item.id === classId)?.name || 'đã chọn'}.` : 'Bạn chưa chọn lớp; đề chưa thể xuất bản.')
-                : (assignedStudentIds.length ? `Đề sẽ được giao cho ${assignedStudentIds.length} học sinh đã chọn.` : 'Bạn chưa chọn học sinh; đề chưa thể xuất bản.')}
-            </p>
-          </div>
-
-          <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-              <h3 className="text-sm font-bold text-slate-800 dark:text-white">Thời gian</h3>
-            </div>
-            
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Mở bài thi lúc (Tùy chọn)</label>
-              <input
-                type="datetime-local"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 text-xs text-slate-900 dark:text-white"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Hạn chót nộp bài (Deadline)</label>
-              <input
-                type="datetime-local"
-                value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 text-xs text-slate-900 dark:text-white"
-              />
-            </div>
-          </div>
-        </div>
+        <QuizAudienceSettings
+          assignMode={assignMode}
+          assignedStudentIds={assignedStudentIds}
+          availableGroupClasses={availableGroupClasses}
+          availableStudents={availableStudents}
+          classId={classId}
+          endTime={endTime}
+          setAssignMode={setAssignMode}
+          setAssignedStudentIds={setAssignedStudentIds}
+          setClassId={setClassId}
+          setEndTime={setEndTime}
+          setStartTime={setStartTime}
+          startTime={startTime}
+        />
 
         {/* Answer Release Settings */}
-        <div className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${requiresManualEssayGrading
-          ? 'bg-slate-100/80 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700'
-          : 'bg-gradient-to-br from-sky-50/70 to-sky-50/70 dark:from-slate-900/60 dark:to-sky-950/40 border-sky-100 dark:border-sky-900/60'}`}>
-          <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-            <h3 className="text-xs sm:text-sm font-bold text-sky-950 dark:text-sky-200">
-              Thiết lập thời gian công bố đáp án & lời giải
-            </h3>
-          </div>
-
-          {requiresManualEssayGrading && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
-              <p className="font-bold">Đang chờ chấm thủ công</p>
-              <p className="mt-1">
-                Câu tự luận {manualEssayQuestionNumbers.map(number => `#${number}`).join(', ')} chưa có đáp án hoặc từ khóa để tự chấm, nên không thể đặt lịch công bố đáp án/lời giải. Bạn vẫn có thể lưu và xuất bản đề; sau khi học sinh nộp bài, vào <strong>Kết quả → Chấm bài</strong> để cho điểm thủ công.
-              </p>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => setReleaseMode('AFTER_SUBMISSION')}
-              disabled={requiresManualEssayGrading}
-              className={`p-2.5 rounded-xl border text-xs font-bold transition-colors ${
-                releaseMode === 'AFTER_SUBMISSION'
-                  ? 'bg-sky-600 text-white border-sky-600'
-                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-              }`}
-            >
-              Sau khi nộp bài
-            </button>
-            <button
-              type="button"
-              onClick={() => setReleaseMode('AFTER_CLOSE')}
-              disabled={requiresManualEssayGrading}
-              className={`p-2.5 rounded-xl border text-xs font-bold transition-colors ${
-                releaseMode === 'AFTER_CLOSE'
-                  ? 'bg-sky-600 text-white border-sky-600'
-                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-              }`}
-            >
-              Khi đề đóng
-            </button>
-            <button
-              type="button"
-              onClick={() => setReleaseMode('CUSTOM')}
-              disabled={requiresManualEssayGrading}
-              className={`p-2.5 rounded-xl border text-xs font-bold transition-colors ${
-                releaseMode === 'CUSTOM'
-                  ? 'bg-sky-600 text-white border-sky-600'
-                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-              }`}
-            >
-              Tự chọn giờ
-            </button>
-          </div>
-
-          {!requiresManualEssayGrading && releaseMode === 'CUSTOM' && (
-            <div className="pt-2">
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Chọn ngày và giờ mở đáp án:
-              </label>
-              <input
-                type="datetime-local"
-                value={customReleaseDate}
-                onChange={(e) => setCustomReleaseDate(e.target.value)}
-                className="px-3 py-1.5 rounded-xl text-xs border border-sky-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white"
-              />
-            </div>
-          )}
-          {!requiresManualEssayGrading && releaseMode !== 'CUSTOM' && (
-            <p className="text-[11px] leading-relaxed text-sky-700 dark:text-sky-300">
-              {releaseMode === 'AFTER_SUBMISSION'
-                ? 'Học sinh được xem nội dung bạn cho phép ngay sau khi nộp bài.'
-                : (endTime ? `Đáp án và lời giải sẽ công bố khi đề đóng: ${new Date(endTime).toLocaleString('vi-VN')}.` : 'Hãy đặt hạn chót nộp bài để sử dụng lựa chọn này.')}
-            </p>
-          )}
-        </div>
+        <AnswerReleaseSettings
+          customReleaseDate={customReleaseDate}
+          endTime={endTime}
+          manualEssayQuestionNumbers={manualEssayQuestionNumbers}
+          releaseMode={releaseMode}
+          requiresManualEssayGrading={requiresManualEssayGrading}
+          setCustomReleaseDate={setCustomReleaseDate}
+          setReleaseMode={setReleaseMode}
+        />
 
         {/* Toggles */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-2 text-xs">
@@ -1305,265 +1141,32 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
       />
 
       {/* Bank Import Modal */}
-      <Modal
-        isOpen={showBankModal}
-        onClose={() => setShowBankModal(false)}
-        maxWidth="3xl"
-        title="Ngân hàng câu hỏi của tôi"
-        description="Chọn các câu hỏi từ ngân hàng để thêm vào bài thi"
-        footer={
-          <div className="flex justify-end gap-3 w-full">
-            <button
-              type="button"
-              onClick={() => setShowBankModal(false)}
-              className="py-2.5 px-5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-medium transition-colors text-sm"
-            >
-              Hủy
-            </button>
-            <button
-              type="button"
-              disabled={selectedBankQIds.length === 0}
-              onClick={handleImportBankQuestions}
-              className="py-2.5 px-5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-medium transition-colors disabled:opacity-50 text-sm shadow-sm"
-            >
-              Nhập {selectedBankQIds.length > 0 ? `(${selectedBankQIds.length})` : ''} câu hỏi
-            </button>
-          </div>
-        }
-      >
-        {isLoadingBank ? (
-          <div className="flex justify-center py-8">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-sky-600"></div>
-          </div>
-        ) : bankQuestions.length === 0 ? (
-          <div className="text-center py-8">
-            <p className="text-slate-500 dark:text-slate-400">Ngân hàng câu hỏi của bạn đang trống.</p>
-            <p className="text-xs text-slate-400 mt-2">Hãy lưu các câu hỏi hay vào ngân hàng để sử dụng lại sau này.</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {bankQuestions.map((q, idx) => (
-              <label key={q.id} className={`flex items-start gap-3 p-4 rounded-2xl border cursor-pointer transition-colors ${selectedBankQIds.includes(q.id) ? 'bg-sky-50/50 border-sky-200 dark:bg-sky-900/20 dark:border-sky-800' : 'bg-slate-50 border-slate-200 hover:bg-white dark:bg-slate-800 dark:border-slate-700'}`}>
-                <input 
-                  type="checkbox"
-                  checked={selectedBankQIds.includes(q.id)}
-                  onChange={(e) => {
-                    if (e.target.checked) setSelectedBankQIds([...selectedBankQIds, q.id]);
-                    else setSelectedBankQIds(selectedBankQIds.filter(id => id !== q.id));
-                  }}
-                  className="mt-1 rounded text-sky-600 focus:ring-sky-400"
-                />
-                <div>
-                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">Câu {idx + 1}: <Latex>{q.content}</Latex></p>
-                  <p className="text-xs text-slate-500 mt-1">Loại: {q.type === 'SINGLE_CHOICE' ? 'Một đáp án' : q.type === 'MULTIPLE_CHOICE' ? 'Nhiều đáp án' : q.type === 'TRUE_FALSE' ? 'Đúng/Sai' : q.type === 'MULTIPLE_TRUE_FALSE' ? 'Đúng/Sai nhiều nhận định' : 'Tự luận'} • Điểm: {q.score}</p>
-                </div>
-              </label>
-            ))}
-          </div>
-        )}
-      </Modal>
+      <BankImportModal
+        bankQuestions={bankQuestions}
+        handleImportBankQuestions={handleImportBankQuestions}
+        isLoadingBank={isLoadingBank}
+        selectedBankQIds={selectedBankQIds}
+        setSelectedBankQIds={setSelectedBankQIds}
+        setShowBankModal={setShowBankModal}
+        showBankModal={showBankModal}
+      />
 
       {/* Save Questions to Bank Modal */}
-      <Modal
-        isOpen={showSaveBankModal}
-        onClose={() => setShowSaveBankModal(false)}
-        maxWidth="3xl"
-        title="Sao chép câu hỏi vào ngân hàng"
-        description="Chọn các câu hỏi từ đề thi này để lưu vào kho ngân hàng dùng chung"
-        footer={
-          <div className="flex items-center justify-between w-full">
-            <div className="flex items-center gap-3">
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                Đã chọn: <span className="text-sky-600 dark:text-sky-400 font-mono text-sm">{selectedSaveBankQIds.length}</span> / {questions.length} câu
-              </span>
-              <Link
-                to="/teacher/question-bank"
-                target="_blank"
-                className="hidden sm:inline-flex items-center gap-1 text-xs text-sky-600 hover:underline"
-              >
-                <span>Xem ngân hàng câu hỏi</span>
-                <ExternalLink className="w-3 h-3" />
-              </Link>
-            </div>
-
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setShowSaveBankModal(false)}
-                className="py-2 px-4 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-semibold transition-colors text-xs border border-slate-200 dark:border-slate-700"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                disabled={selectedSaveBankQIds.length === 0 || isSavingToBank}
-                onClick={handleExecuteSaveToBank}
-                className="py-2 px-5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold transition-all disabled:opacity-50 text-xs shadow-sm flex items-center gap-1.5"
-              >
-                {isSavingToBank ? (
-                  <>
-                    <div className="w-3.5 h-3.5 rounded-full border-2 border-white border-t-transparent animate-spin" />
-                    <span>Đang lưu...</span>
-                  </>
-                ) : (
-                  <>
-                    <BookmarkPlus className="w-3.5 h-3.5" />
-                    <span>Lưu vào ngân hàng ({selectedSaveBankQIds.length})</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          {/* Filter & Options Toolbar */}
-          <div className="p-3.5 sm:p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                  Môn học / Chủ đề ngân hàng:
-                </label>
-                <input
-                  type="text"
-                  value={saveBankSubject}
-                  onChange={(e) => setSaveBankSubject(e.target.value)}
-                  aria-label="Môn học hoặc chủ đề ngân hàng"
-                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-                />
-              </div>
-
-              <div className="flex items-end gap-2">
-                <div className="flex-1">
-                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                    Lọc theo loại:
-                  </label>
-                  <select
-                    value={saveBankTypeFilter}
-                    onChange={(e) => setSaveBankTypeFilter(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-                  >
-                    <option value="ALL">Tất cả loại câu hỏi</option>
-                    <option value="SINGLE_CHOICE">Trắc nghiệm đơn</option>
-                    <option value="MULTIPLE_CHOICE">Trắc nghiệm nhiều đáp án</option>
-                    <option value="TRUE_FALSE">Đúng / Sai</option>
-                    <option value="MULTIPLE_TRUE_FALSE">Đúng / Sai nhiều nhận định</option>
-                    <option value="ESSAY">Tự luận</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <div className="relative flex-1 max-w-sm">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={saveBankSearch}
-                  onChange={(e) => setSaveBankSearch(e.target.value)}
-                  aria-label="Tìm theo nội dung câu hỏi"
-                  placeholder="Tìm theo nội dung câu hỏi..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-                />
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const allVisibleIds = questions
-                      .filter((q) => {
-                        const matchesType = saveBankTypeFilter === 'ALL' || q.type === saveBankTypeFilter;
-                        const matchesSearch = !saveBankSearch || q.content.toLowerCase().includes(saveBankSearch.toLowerCase());
-                        return matchesType && matchesSearch;
-                      })
-                      .map((q) => q.id);
-                    setSelectedSaveBankQIds(allVisibleIds);
-                  }}
-                  className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline"
-                >
-                  Chọn tất cả
-                </button>
-                <span className="text-slate-300 dark:text-slate-600">•</span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedSaveBankQIds([])}
-                  className="text-xs font-semibold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
-                >
-                  Bỏ chọn
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Questions List */}
-          <div className="space-y-3">
-            {(() => {
-              const filtered = questions.filter((q) => {
-                const matchesType = saveBankTypeFilter === 'ALL' || q.type === saveBankTypeFilter;
-                const matchesSearch = !saveBankSearch || q.content.toLowerCase().includes(saveBankSearch.toLowerCase());
-                return matchesType && matchesSearch;
-              });
-
-              if (filtered.length === 0) {
-                return (
-                  <div className="text-center py-10 text-xs text-slate-400">
-                    Không tìm thấy câu hỏi phù hợp với bộ lọc tìm kiếm.
-                  </div>
-                );
-              }
-
-              return filtered.map((q, idx) => {
-                const isChecked = selectedSaveBankQIds.includes(q.id);
-                return (
-                  <label
-                    key={q.id}
-                    className={`flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all ${
-                      isChecked
-                        ? 'bg-sky-50/70 dark:bg-sky-950/30 border-sky-300 dark:border-sky-800 shadow-xs'
-                        : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700/80 hover:border-slate-300'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedSaveBankQIds([...selectedSaveBankQIds, q.id]);
-                        } else {
-                          setSelectedSaveBankQIds(selectedSaveBankQIds.filter((qid) => qid !== q.id));
-                        }
-                      }}
-                      className="mt-1 rounded text-sky-600 focus:ring-sky-400"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                          Câu {q.order || idx + 1}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
-                          {q.type === 'SINGLE_CHOICE'
-                            ? 'Trắc nghiệm đơn'
-                            : q.type === 'MULTIPLE_CHOICE'
-                            ? 'Nhiều đáp án'
-                            : q.type === 'TRUE_FALSE'
-                            ? 'Đúng / Sai'
-                            : q.type === 'MULTIPLE_TRUE_FALSE'
-                            ? 'Đúng / Sai nhiều nhận định'
-                            : 'Tự luận'}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed line-clamp-2">
-                        <Latex>{q.content || '(Chưa có nội dung)'}</Latex>
-                      </p>
-                    </div>
-                  </label>
-                );
-              });
-            })()}
-          </div>
-        </div>
-      </Modal>
+      <SaveToBankModal
+        handleExecuteSaveToBank={handleExecuteSaveToBank}
+        isSavingToBank={isSavingToBank}
+        questions={questions}
+        saveBankSearch={saveBankSearch}
+        saveBankSubject={saveBankSubject}
+        saveBankTypeFilter={saveBankTypeFilter}
+        selectedSaveBankQIds={selectedSaveBankQIds}
+        setSaveBankSearch={setSaveBankSearch}
+        setSaveBankSubject={setSaveBankSubject}
+        setSaveBankTypeFilter={setSaveBankTypeFilter}
+        setSelectedSaveBankQIds={setSelectedSaveBankQIds}
+        setShowSaveBankModal={setShowSaveBankModal}
+        showSaveBankModal={showSaveBankModal}
+      />
     </div>
   );
 };

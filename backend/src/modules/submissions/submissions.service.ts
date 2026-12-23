@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, Repository } from 'typeorm';
+import { Brackets, In, Repository } from 'typeorm';
 import {
   SubmissionEntity,
   QuizEntity,
@@ -652,11 +652,20 @@ export class SubmissionsService implements OnModuleInit, OnModuleDestroy {
       order: { createdAt: 'DESC' },
     });
     
+    if (submissions.length === 0) return [];
+
+    const [quizzes, attempts] = await Promise.all([
+      this.quizRepo.findBy({ id: In([...new Set(submissions.map(sub => sub.quizId))]) }),
+      this.attemptRepo.findBy({ submissionId: In(submissions.map(sub => sub.id)) }),
+    ]);
+    const quizById = new Map(quizzes.map(quiz => [quiz.id, quiz]));
+    const attemptBySubmission = new Map(attempts.map(attempt => [attempt.submissionId, attempt]));
+
     // Attach quiz type and grading status
     const result = [];
     for (const sub of submissions) {
-      const quiz = await this.quizRepo.findOneBy({ id: sub.quizId });
-      const attempt = await this.attemptRepo.findOneBy({ submissionId: sub.id });
+      const quiz = quizById.get(sub.quizId) ?? null;
+      const attempt = attemptBySubmission.get(sub.id) ?? null;
       const snapshot = attempt && quiz ? this.getAttemptSnapshot(attempt, quiz) : undefined;
       const visibility = this.getSubmissionVisibility(snapshot, quiz, sub, false);
       result.push({

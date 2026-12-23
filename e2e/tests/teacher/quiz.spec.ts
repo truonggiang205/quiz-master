@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { STORAGE_PATHS } from '../../utils/constants';
+import { STORAGE_PATHS, TEST_USERS } from '../../utils/constants';
 import { QuizListPage } from '../../pages/teacher/quiz-list.page';
 import { QuizFormPage } from '../../pages/teacher/quiz-form.page';
 import { ApiHelper } from '../../utils/api-helper';
@@ -9,10 +9,17 @@ test.describe('Teacher Module — Quiz Management', () => {
   test.use({ storageState: STORAGE_PATHS.TEACHER });
 
   let apiHelper: ApiHelper;
+  let audienceClassId: string;
+  let audienceClassName: string;
   const createdQuizIds: string[] = [];
 
   test.beforeAll(async () => {
     apiHelper = await ApiHelper.create(undefined, 'TEACHER');
+    await apiHelper.login(TEST_USERS.TEACHER.email, TEST_USERS.TEACHER.password);
+    audienceClassName = `E2E Lớp nhận đề ${Date.now()}`;
+    const classRes = await apiHelper.post('/classrooms', { name: audienceClassName, subject: 'Toán Học', isPrivate: false });
+    audienceClassId = classRes.body?.data?.id;
+    expect(audienceClassId).toBeTruthy();
   });
 
   test.afterAll(async () => {
@@ -22,6 +29,7 @@ test.describe('Teacher Module — Quiz Management', () => {
         await apiHelper.delete(`/quizzes/${qId}`);
       } catch {}
     }
+    await apiHelper.delete(`/classrooms/${audienceClassId}`);
   });
 
   test('TC-TCH-001: Giáo viên mở trang Quản lý bài kiểm tra', async ({ page }) => {
@@ -50,6 +58,7 @@ test.describe('Teacher Module — Quiz Management', () => {
     await quizFormPage.fillBasicInfo(quizTitle, 'Toán Học', 15, 'Mô tả bài kiểm tra bản thảo E2E');
 
     // Soạn câu hỏi trắc nghiệm đầu tiên
+    await quizFormPage.addQuestion();
     await quizFormPage.fillQuestion(0, `Nội dung câu hỏi E2E số 1 - ${timestamp}`, [
       'Phương án A đúng',
       'Phương án B sai',
@@ -57,7 +66,7 @@ test.describe('Teacher Module — Quiz Management', () => {
       'Phương án D sai',
     ]);
 
-    // Bấm Lưu bản thảo và chờ điều hướng về /teacher/quizzes
+    // Bấm Lưu bản thảo và mở lại danh sách
     await quizFormPage.saveDraftAndNavigate();
 
     // Xác nhận bài thi xuất hiện trong danh sách với trạng thái Bản thảo
@@ -98,7 +107,10 @@ test.describe('Teacher Module — Quiz Management', () => {
     await quizFormPage.fillBasicInfo(`E2E Invalid Quiz ${timestamp}`);
 
     // Đổi sang MULTIPLE_CHOICE để có thể bỏ chọn tất cả đáp án đúng
+    await quizFormPage.addQuestion();
     await quizFormPage.setQuestionType(0, 'MULTIPLE_CHOICE');
+
+    await quizFormPage.fillQuestion(0, 'Câu hỏi thiếu đáp án đúng');
 
     // Bỏ chọn đáp án A đang được chọn mặc định
     const checkedOption = page.locator('button[title="Đáp án đúng"]').first();
@@ -120,6 +132,7 @@ test.describe('Teacher Module — Quiz Management', () => {
     // Tạo đề thi ban đầu qua UI
     await quizFormPage.gotoCreate();
     await quizFormPage.fillBasicInfo(initialTitle);
+    await quizFormPage.addSampleQuestion();
     await quizFormPage.saveDraftAndNavigate();
 
     // Bấm nút Sửa
@@ -137,7 +150,7 @@ test.describe('Teacher Module — Quiz Management', () => {
     // Lưu và chờ toast "Cập nhật thành công"
     await quizFormPage.saveDraftBtn.click();
     await quizFormPage.expectToast(/Cập nhật thành công/i);
-    await page.waitForURL('**/teacher/quizzes', { timeout: 15000 });
+    await quizListPage.goto();
 
     // Kiểm tra danh sách hiển thị tiêu đề mới
     const updatedCard = quizListPage.getQuizCard(updatedTitle);
@@ -158,6 +171,8 @@ test.describe('Teacher Module — Quiz Management', () => {
     // Tạo đề thi và bấm "Xuất bản ngay"
     await quizFormPage.gotoCreate();
     await quizFormPage.fillBasicInfo(quizTitle);
+    await quizFormPage.addSampleQuestion();
+    await quizFormPage.assignToClass(audienceClassName);
     await quizFormPage.publishImmediatelyAndNavigate();
 
     // Kiểm tra thẻ bài thi có trạng thái "Đã xuất bản" và nút "Đang mở"
@@ -181,6 +196,8 @@ test.describe('Teacher Module — Quiz Management', () => {
     // Tạo đề thi xuất bản ngay
     await quizFormPage.gotoCreate();
     await quizFormPage.fillBasicInfo(quizTitle);
+    await quizFormPage.addSampleQuestion();
+    await quizFormPage.assignToClass(audienceClassName);
     await quizFormPage.publishImmediatelyAndNavigate();
 
     const card = quizListPage.getQuizCard(quizTitle);
@@ -208,6 +225,7 @@ test.describe('Teacher Module — Quiz Management', () => {
     // Tạo đề thi
     await quizFormPage.gotoCreate();
     await quizFormPage.fillBasicInfo(quizTitle);
+    await quizFormPage.addSampleQuestion();
     await quizFormPage.saveDraftAndNavigate();
 
     // Nhấp Xem trước
@@ -231,6 +249,7 @@ test.describe('Teacher Module — Quiz Management', () => {
     // Tạo đề thi
     await quizFormPage.gotoCreate();
     await quizFormPage.fillBasicInfo(quizTitle);
+    await quizFormPage.addSampleQuestion();
     await quizFormPage.saveDraftAndNavigate();
 
     // 1. Nhấp nút xóa -> Modal hiện ra -> Bấm Hủy
@@ -258,6 +277,7 @@ test.describe('Teacher Module — Quiz Management', () => {
     // Tạo đề thi
     await quizFormPage.gotoCreate();
     await quizFormPage.fillBasicInfo(quizTitleUnique);
+    await quizFormPage.addSampleQuestion();
     await quizFormPage.saveDraftAndNavigate();
 
     // Tìm kiếm bằng từ khóa duy nhất

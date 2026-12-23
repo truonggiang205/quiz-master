@@ -76,7 +76,7 @@ test.describe.serial('Teacher Teaching Management System — Scheduler, Logs, Tu
 
     // Điền form tạo buổi học
     const lessonTitle = `Buổi học Hình học không gian ${Date.now()}`;
-    await page.fill('input[placeholder*="VD: Ôn tập"]', lessonTitle);
+    await page.getByLabel('Tên Buổi Học').fill(lessonTitle);
 
     // Chọn ngày hôm nay và khung giờ chiều (14:00 - 15:30) tránh trùng lặp
     const today = getTodayStr();
@@ -192,37 +192,40 @@ test.describe.serial('Teacher Teaching Management System — Scheduler, Logs, Tu
 
   // ==================== 3. TUITION & PAYMENTS TESTS ====================
   test('TC-TCH-TUI-001: Bảng học phí tự động phát sinh từ buổi học và tính đúng tổng tiền', async ({ page }) => {
-    await page.goto('/teacher/tuition');
+    await page.goto(`/teacher/tuition?classId=${createdClassId}`);
     await page.waitForLoadState('networkidle');
 
-    await expect(page.getByRole('heading', { name: /Quản Lý Học Phí/i })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: 'Học Phí', exact: true, level: 1 })).toBeVisible({ timeout: 10000 });
 
     // Kiểm tra các thẻ KPI học phí
-    await expect(page.getByText('Tổng học phí').first()).toBeVisible();
-    await expect(page.getByText('Đã thu', { exact: true })).toBeVisible();
-    await expect(page.getByText('Còn phải thu').first()).toBeVisible();
+    await expect(page.getByText('ĐÃ XÁC NHẬN THU', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('CÒN PHẢI THU', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('TỔNG HỌC PHÍ', { exact: true }).first()).toBeVisible();
 
-    // Kiểm tra số tiền học phí phát sinh 150.000 đ
-    await expect(page.getByText(/150[.,]000\s*đ/).first()).toBeVisible({ timeout: 10000 });
+    // Lớp này có hai buổi: 100.000 đ (tạo trên giao diện) và 150.000 đ (tạo qua API)
+    const row = page.locator('tr').filter({ hasText: '2 buổi' });
+    await expect(row).toHaveCount(1, { timeout: 10000 });
+    await expect(row).toContainText('250.000 đ');
+    await expect(row.getByRole('button', { name: 'Chưa thu' })).toBeVisible();
   });
 
   test('TC-TCH-TUI-002: Ghi nhận thanh toán học phí và kiểm tra cập nhật số tiền', async ({ page }) => {
-    await page.goto('/teacher/tuition');
+    await page.goto(`/teacher/tuition?classId=${createdClassId}`);
     await page.waitForLoadState('networkidle');
 
-    // Click nút Thu tiền
-    const payBtn = page.getByRole('button', { name: /Thu tiền/i }).first();
-    await expect(payBtn).toBeVisible({ timeout: 10000 });
-    await payBtn.click();
+    // Mở menu trạng thái của học sinh rồi chọn ghi nhận thu tiền
+    const row = page.locator('tr').filter({ hasText: '2 buổi' });
+    await row.getByRole('button', { name: 'Chưa thu' }).click();
+    await row.getByRole('button', { name: /Ghi nhận thu tiền/i }).click();
 
     // Modal xuất hiện
     await expect(page.getByRole('heading', { name: /Ghi Nhận Thanh Toán/i })).toBeVisible({ timeout: 5000 });
 
-    // Submit thanh toán
+    // Submit thanh toán, số tiền mặc định là phần còn phải thu
     await page.getByRole('button', { name: /Xác Nhận Nộp Tiền/i }).click();
 
-    // Sau khi nộp, trạng thái chuyển sang Đã thu đủ hoặc Thu 1 phần
-    await expect(page.getByText(/Đã thu đủ|Thu 1 phần/i).first()).toBeVisible({ timeout: 10000 });
+    // Sau khi nộp đủ, trạng thái chuyển sang Đã hoàn tất
+    await expect(row.getByRole('button', { name: 'Đã hoàn tất' })).toBeVisible({ timeout: 10000 });
   });
 
   // ==================== 4. SCORES TESTS ====================

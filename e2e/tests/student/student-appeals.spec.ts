@@ -48,8 +48,7 @@ test.describe('Batch 4 — Appeals Workflow & Security RBAC', () => {
     await teacherApi.post(`/quizzes/${quizId}/publish`);
 
     // Học sinh bắt đầu và nộp bài thi
-    await studentApi.post(`/quizzes/${quizId}/start`);
-    const submitRes = await studentApi.post(`/quizzes/${quizId}/submit`, {
+    const submitRes = await studentApi.takeQuiz(quizId, {
       answers: [],
       timeUsedSeconds: 60,
     });
@@ -183,8 +182,7 @@ test.describe('Batch 4 — Appeals Workflow & Security RBAC', () => {
     });
     await teacherApi.post(`/quizzes/${rejectQuizId}/publish`);
 
-    await studentApi.post(`/quizzes/${rejectQuizId}/start`);
-    const subRes = await studentApi.post(`/quizzes/${rejectQuizId}/submit`, {
+    const subRes = await studentApi.takeQuiz(rejectQuizId, {
       answers: [],
       timeUsedSeconds: 30,
     });
@@ -223,7 +221,7 @@ test.describe('Batch 4 — Appeals Workflow & Security RBAC', () => {
       image: '',
     });
     expect(res.status).toBe(400);
-    expect(res.body?.message).toContain('No image provided');
+    expect(res.body?.message).toContain('Ảnh không đúng định dạng');
   });
 
   test('TC-B4-020: Chặn truy cập trái phép xem bài nộp khi chưa xác thực (GET /submissions/:id -> 401)', async () => {

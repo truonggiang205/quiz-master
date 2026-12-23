@@ -39,7 +39,7 @@ export class QuizFormPage extends BasePage {
     this.importFromBankBtn = page.getByRole('button', { name: 'Nhập từ Ngân hàng' });
     this.questionsContainer = page.locator('.space-y-6');
 
-    this.bankModal = page.locator('.fixed.inset-0.z-50').filter({ hasText: /Ngân hàng câu hỏi của tôi/i });
+    this.bankModal = page.locator('.fixed.inset-0').filter({ hasText: /Ngân hàng câu hỏi của tôi/i });
     this.bankModalImportBtn = this.bankModal.getByRole('button', { name: /Nhập .* câu hỏi|Nhập câu hỏi/i });
     this.bankModalCancelBtn = this.bankModal.getByRole('button', { name: 'Hủy' });
   }
@@ -64,6 +64,31 @@ export class QuizFormPage extends BasePage {
     if (description) {
       await this.descriptionInput.fill(description);
     }
+  }
+
+  /**
+   * Bấm "Thêm câu hỏi" (đề mới chưa có câu nào) và chờ thẻ câu hỏi hiện ra
+   */
+  async addQuestion() {
+    const contents = this.page.getByLabel('Nội dung câu hỏi', { exact: true });
+    const before = await contents.count();
+    await this.addQuestionBtn.click();
+    await expect(contents).toHaveCount(before + 1);
+  }
+
+  /**
+   * Thêm một câu trắc nghiệm hợp lệ để đề lưu hoặc xuất bản được
+   */
+  async addSampleQuestion() {
+    await this.addQuestion();
+    await this.fillQuestion(0, 'Câu hỏi mẫu E2E');
+  }
+
+  /**
+   * Giao đề cho một lớp; đề chưa có người nhận thì không xuất bản được
+   */
+  async assignToClass(className: string) {
+    await this.page.getByLabel('Lớp nhận đề').selectOption({ label: className });
   }
 
   /**
@@ -112,20 +137,22 @@ export class QuizFormPage extends BasePage {
   }
 
   /**
-   * Nhấp Lưu bản thảo và chờ điều hướng về danh sách bài thi
+   * Nhấp Lưu bản thảo, chờ đề mới có trang sửa riêng rồi mở danh sách bài thi
    */
   async saveDraftAndNavigate() {
     await this.saveDraftBtn.click();
     await this.expectToast(/thành công|đã tạo|đã lưu/i);
-    await this.page.waitForURL('**/teacher/quizzes', { timeout: 15000 });
+    await this.page.waitForURL(/\/teacher\/quizzes\/(?!create)[^/]+\/edit$/, { timeout: 15000 });
+    await this.page.goto('/teacher/quizzes');
   }
 
   /**
-   * Nhấp Xuất bản ngay và chờ điều hướng về danh sách bài thi
+   * Nhấp Xuất bản ngay, chờ đề mới có trang sửa riêng rồi mở danh sách bài thi
    */
   async publishImmediatelyAndNavigate() {
     await this.publishBtn.click();
     await this.expectToast(/thành công|đã tạo|xuất bản/i);
-    await this.page.waitForURL('**/teacher/quizzes', { timeout: 15000 });
+    await this.page.waitForURL(/\/teacher\/quizzes\/(?!create)[^/]+\/edit$/, { timeout: 15000 });
+    await this.page.goto('/teacher/quizzes');
   }
 }

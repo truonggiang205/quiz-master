@@ -53,7 +53,7 @@ test.describe('Student Module — Result & Answer Visibility', () => {
     await teacherApi.post(`/quizzes/${futureReleaseQuizId}/publish`);
 
     // Học sinh thực hiện nộp bài qua API
-    const subRes = await studentApi.post(`/quizzes/${futureReleaseQuizId}/submit`, {
+    const subRes = await studentApi.takeQuiz(futureReleaseQuizId, {
       answers: [
         {
           questionId: qRes.body?.data?.id,

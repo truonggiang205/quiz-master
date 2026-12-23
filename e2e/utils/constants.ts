@@ -20,6 +20,11 @@ export const TEST_USERS = {
     password: process.env.E2E_TEACHER_PASSWORD || 'Password@123',
     role: 'TEACHER',
   },
+  OTHER_TEACHER: {
+    email: 'e2e-other-teacher@quizmaster.test',
+    password: 'Password@123',
+    role: 'TEACHER',
+  },
   STUDENT: {
     email: process.env.E2E_STUDENT_EMAIL || 'e2e-student@quizmaster.test',
     password: process.env.E2E_STUDENT_PASSWORD || 'Password@123',

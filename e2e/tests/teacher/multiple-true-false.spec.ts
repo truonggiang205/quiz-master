@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { STORAGE_PATHS, TEST_CONFIG } from '../../utils/constants';
+import { STORAGE_PATHS, TEST_CONFIG, TEST_USERS } from '../../utils/constants';
 
 test.use({ storageState: STORAGE_PATHS.TEACHER });
 
@@ -7,18 +7,22 @@ test('soạn, lưu, xem trước và làm câu đúng sai nhiều nhận định
   const title = `Đúng sai E2E ${Date.now()}`;
   await page.goto('/teacher/quizzes/create');
   await page.getByLabel('Tiêu đề bài kiểm tra').fill(title);
+  await page.getByRole('button', { name: 'Thêm câu hỏi', exact: true }).click();
   await page.locator('select').filter({ has: page.locator('option[value="MULTIPLE_TRUE_FALSE"]') }).selectOption('MULTIPLE_TRUE_FALSE');
   await page.getByRole('button', { name: 'Xác nhận', exact: true }).click();
   await page.getByLabel('Nội dung câu hỏi').first().fill('Nhận định nào đúng?');
   for (let i = 0; i < 4; i++) {
     await page.getByLabel(`Nội dung nhận định ${String.fromCharCode(97 + i)})`).fill(`Nhận định ${i + 1}`);
   }
+  await page.getByRole('button', { name: 'Lưu bản thảo' }).click();
+  await expect(page.getByText('Chưa chọn Đúng/Sai', { exact: true }).last()).toBeVisible();
+  for (const i of [0, 2, 3]) await page.getByRole('radio', { name: 'Đúng' }).nth(i).check();
   await page.getByRole('radio', { name: 'Sai' }).nth(1).check();
   await page.getByRole('button', { name: 'Thêm nhận định', exact: true }).click();
   await page.getByLabel('Nội dung nhận định e)').fill('Nhận định thứ năm');
   await page.getByRole('button', { name: 'Xóa nhận định e)' }).click();
   await page.getByRole('button', { name: 'Lưu bản thảo' }).click();
-  await expect(page).toHaveURL(/\/teacher\/quizzes$/, { timeout: 15000 });
+  await expect(page).toHaveURL(/\/teacher\/quizzes\/(?!create)[^/]+\/edit$/, { timeout: 15000 });
 
   const token = await page.evaluate(() => localStorage.getItem('quizmaster_auth_token'));
   const headers = { Authorization: `Bearer ${token}` };
@@ -31,10 +35,14 @@ test('soạn, lưu, xem trước và làm câu đúng sai nhiều nhận định
     await expect(page.getByRole('radio', { name: 'Sai' }).nth(1)).toBeChecked();
     await page.getByLabel('Nội dung nhận định a)').fill('Nhận định đã sửa');
     await page.getByRole('button', { name: 'Lưu bản thảo' }).click();
-    await expect(page).toHaveURL(/\/teacher\/quizzes$/, { timeout: 15000 });
+    await expect(page.getByText('Cập nhật thành công')).toBeVisible({ timeout: 15000 });
     await page.goto(`/teacher/quizzes/${quiz.id}/preview`);
     await expect(page.getByText('Nhận định đã sửa')).toBeVisible();
     await expect(page.getByText('Đáp án: Đúng').first()).toBeVisible();
+    const studentLogin = await page.request.post(`${TEST_CONFIG.API_URL}/auth/login`, { data: { email: TEST_USERS.STUDENT.email, password: TEST_USERS.STUDENT.password } });
+    const studentId = (await studentLogin.json()).data.user.id;
+    const assign = await page.request.patch(`${TEST_CONFIG.API_URL}/quizzes/${quiz.id}`, { headers, data: { assignedStudentIds: [studentId], answerReleaseAt: new Date(Date.now() + 3600_000).toISOString() } });
+    expect(assign.ok()).toBeTruthy();
     const publish = await page.request.post(`${TEST_CONFIG.API_URL}/quizzes/${quiz.id}/publish`, { headers });
     expect(publish.ok()).toBeTruthy();
 

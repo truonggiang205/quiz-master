@@ -35,6 +35,7 @@ test.describe('Teacher Module — Question Bank', () => {
     await quizFormPage.expectLoaded();
 
     // 2. Soạn câu hỏi
+    await quizFormPage.addQuestion();
     await quizFormPage.fillQuestion(0, bankQContent, [
       'Lựa chọn A đúng',
       'Lựa chọn B sai',

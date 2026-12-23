@@ -33,11 +33,11 @@ export class ClassroomPage extends BasePage {
     this.tabClass = page.getByRole('button', { name: /Lớp học nhóm/i });
     this.tabPrivate = page.getByRole('button', { name: /Kèm 1-1/i });
 
-    this.createModal = page.locator('.fixed.inset-0.z-50').filter({ hasText: /Tạo khóa học mới/i });
+    this.createModal = page.locator('.fixed.inset-0').filter({ hasText: /Tạo khóa học mới/i });
     this.typeGroupBtn = this.createModal.getByRole('button', { name: /Lớp nhóm/i });
     this.typePrivateBtn = this.createModal.getByRole('button', { name: /Kèm 1-1/i });
-    this.nameInput = this.createModal.locator('input[placeholder*="VD:"]').first();
-    this.subjectInput = this.createModal.locator('input[placeholder*="Toán học, Tiếng Anh"]').first();
+    this.nameInput = this.createModal.getByLabel('Tên lớp học');
+    this.subjectInput = this.createModal.getByLabel('Môn học');
     this.descriptionInput = this.createModal.locator('textarea');
     this.modalSubmitBtn = this.createModal.getByRole('button', { name: /Tạo lớp nhóm|Tạo lớp kèm 1-1/i });
     this.modalCancelBtn = this.createModal.getByRole('button', { name: 'Hủy' });
@@ -45,7 +45,7 @@ export class ClassroomPage extends BasePage {
     this.detailHeading = page.locator('h1').first();
     this.detailInviteCodeBadge = page.locator('span.uppercase').first();
     this.studentList = page.locator('ul.divide-y');
-    this.removeStudentModal = page.locator('.fixed.inset-0.z-50').filter({ hasText: /Xóa học sinh/i });
+    this.removeStudentModal = page.locator('.fixed.inset-0').filter({ hasText: /Xóa học sinh/i });
     this.confirmRemoveStudentBtn = this.removeStudentModal.getByRole('button', { name: 'Xóa' });
   }
 

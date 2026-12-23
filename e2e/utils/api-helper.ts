@@ -77,6 +77,15 @@ export class ApiHelper {
     return { status: res.status(), body };
   }
 
+  /**
+   * Bắt đầu lượt làm bài rồi nộp bằng attemptId mà server cấp
+   */
+  async takeQuiz(quizId: string, submission: { answers: any[]; timeUsedSeconds: number }) {
+    const started = await this.post(`/quizzes/${quizId}/start`);
+    if (started.status !== 201) return started;
+    return this.post(`/quizzes/${quizId}/submit`, { attemptId: started.body.data.attemptId, ...submission });
+  }
+
   async patch(endpoint: string, data?: any, extraHeaders?: Record<string, string>) {
     const cleanEndpoint = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint;
     const res = await this.request.patch(`${TEST_CONFIG.API_URL}/${cleanEndpoint}`, {

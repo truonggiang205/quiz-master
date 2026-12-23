@@ -25,6 +25,7 @@ import {
   UpdateTuitionStatusDto,
 } from '../dto/tuition.dto.js';
 import { createSuccessResponse } from '../../../common/dto/api-response.dto.js';
+import { normalizeMonth, vietnamMonth } from '../../../common/utils/vietnam-date.util.js';
 import type { TuitionStatus } from '../entities/tuition-item.entity.js';
 import type { Response } from 'express';
 
@@ -43,9 +44,10 @@ export class TuitionController {
     @Query('classId') classId?: string,
     @Query('studentId') studentId?: string,
     @Query('status') status?: TuitionStatus,
+    @Query('year') year?: string,
   ) {
     const data = await this.tuitionService.getTuitionList(user.id, {
-      month,
+      month: normalizeMonth(month, year),
       classId,
       studentId,
       status,
@@ -58,10 +60,11 @@ export class TuitionController {
   async getTuitionTrend(
     @CurrentUser() user: any,
     @Query('month') month?: string,
+    @Query('year') year?: string,
   ) {
     const data = await this.tuitionService.getTuitionTrend(
       user.id,
-      month || new Date().toISOString().substring(0, 7),
+      normalizeMonth(month, year) || vietnamMonth(),
     );
     return createSuccessResponse(data);
   }
@@ -73,15 +76,17 @@ export class TuitionController {
     @Query('month') month: string | undefined,
     @Query('classId') classId: string | undefined,
     @Query('status') status: TuitionStatus | undefined,
+    @Query('year') year: string | undefined,
     @Res() res: Response,
   ) {
+    const normalizedMonth = normalizeMonth(month, year) || vietnamMonth();
     const buffer = await this.tuitionService.exportTuitionToExcel(user.id, {
-      month,
+      month: normalizedMonth,
       classId,
       status,
     });
 
-    const filename = `HocPhi_${month || 'All'}.xlsx`;
+    const filename = `HocPhi_${normalizedMonth}.xlsx`;
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

@@ -16,6 +16,8 @@ import {
   UpdateLearningLogDto,
   BulkSaveLogsDto,
 } from '../dto/learning-log.dto.js';
+import { parseLearningLogRows } from '../utils/learning-logs-import.util.js';
+import { resolveStudentProfile } from '../utils/student-profile.util.js';
 import * as xlsx from 'xlsx';
 import ExcelJS from 'exceljs';
 import crypto from 'crypto';
@@ -135,30 +137,17 @@ export class LearningLogsService {
       throw new ForbiddenException('Bạn không có quyền ghi nhật ký cho buổi học này');
     }
 
-    // Verify student exists (supports both TeacherStudent and UserEntity)
-    let studentId = dto.studentId;
-    let studentFound = false;
-
-    if (this.teacherStudentRepo) {
-      const ts = await this.teacherStudentRepo.findOne({
-        where: [{ id: dto.studentId, teacherId }, { studentAccountId: dto.studentId, teacherId }],
-      });
-      if (ts) {
-        studentId = ts.id;
-        studentFound = true;
-      }
-    }
-
-    if (!studentFound) {
-      const student = await this.userRepo.findOne({ where: { id: dto.studentId } });
-      if (student) {
-        studentFound = true;
-      }
-    }
-
-    if (!studentFound) {
-      throw new NotFoundException('Không tìm thấy học sinh hoặc bạn không có quyền ghi nhật ký cho học sinh này');
-    }
+    // Nhật ký có FK tới teacher_student_profiles nên luôn quy về id hồ sơ
+    const lessonClass = await this.classRepo.findOne({
+      where: { id: lesson.classId },
+      relations: { students: true },
+    });
+    const { id: studentId } = await resolveStudentProfile(
+      { teacherStudentRepo: this.teacherStudentRepo, userRepo: this.userRepo },
+      teacherId,
+      dto.studentId,
+      lessonClass,
+    );
 
     // Check if log already exists for this lesson and student
     let log = await this.logRepo.findOne({
@@ -232,9 +221,7 @@ export class LearningLogsService {
     });
 
     const teacher = await this.userRepo.findOne({ where: { id: teacherId } });
-    const student = query.studentId
-      ? await this.userRepo.findOne({ where: { id: query.studentId } })
-      : logs[0]?.student;
+    const student = logs[0]?.student;
     const classObj = query.classId
       ? await this.classRepo.findOne({ where: { id: query.classId } })
       : logs[0]?.class;
@@ -361,82 +348,91 @@ export class LearningLogsService {
       throw new BadRequestException('File Excel không có dữ liệu');
     }
 
-    const sheet = workbook.Sheets[sheetName];
-    // Auto-detect header row index (row 0 to 15)
-    let headerRowIdx = 0;
-    const rawData: any[][] = xlsx.utils.sheet_to_json(sheet, { header: 1 });
-    for (let r = 0; r < Math.min(rawData.length, 15); r++) {
-      const row = rawData[r];
-      if (Array.isArray(row)) {
-        const hasDate = row.some((cell: any) => typeof cell === 'string' && /ngày/i.test(cell));
-        const hasContentOrEmail = row.some(
-          (cell: any) => typeof cell === 'string' && (/email|học sinh|nội dung|btvn/i.test(cell)),
-        );
-        if (hasDate && hasContentOrEmail) {
-          headerRowIdx = r;
-          break;
-        }
-      }
+    const rows = parseLearningLogRows(workbook.Sheets[sheetName]);
+    if (!rows) {
+      throw new BadRequestException(
+        'Không tìm thấy dòng tiêu đề. File cần có cột "Ngày" và cột "Nội dung" hoặc "Email"',
+      );
     }
-
-    const rawRows: any[] = xlsx.utils.sheet_to_json(sheet, { range: headerRowIdx });
-    if (!rawRows || rawRows.length === 0) {
+    if (rows.length === 0) {
       throw new BadRequestException('Sheet đầu tiên của file Excel trống');
     }
 
     let successCount = 0;
     const errors: string[] = [];
 
-    for (let i = 0; i < rawRows.length; i++) {
-      const row = rawRows[i];
-      const rowNum = i + 2;
-
-      const email = String(row['Email'] || row['email'] || '').trim();
-      const date = String(row['Ngày học'] || row['Date'] || row['date'] || '').trim();
-      const content = String(row['Nội dung buổi học'] || row['Nội dung'] || row['Content'] || '').trim();
-      const homework = String(row['BTVN giao về'] || row['BTVN'] || row['Homework'] || '').trim();
-      const attitude = String(row['Ý thức học tập'] || row['Ý thức'] || row['Attitude'] || '').trim();
-      const comment = String(row['Nhận xét của giáo viên'] || row['Nhận xét'] || row['Comment'] || '').trim();
-      const note = String(row['Ghi chú thêm'] || row['Ghi chú'] || row['Note'] || '').trim();
-
-      if (!email || !date) {
-        errors.push(`Dòng ${rowNum}: Thiếu Email hoặc Ngày học`);
+    for (const row of rows) {
+      const studentLabel = row.email || row.studentName;
+      if (!studentLabel || !row.date) {
+        errors.push(`Dòng ${row.rowNum}: Thiếu học sinh (Email hoặc tên) hoặc Ngày học không hợp lệ`);
         continue;
       }
 
-      // Find student
-      const student = await this.userRepo.findOne({ where: { email } });
-      if (!student) {
-        errors.push(`Dòng ${rowNum}: Không tìm thấy học sinh với email "${email}"`);
+      const profileIds = await this.findProfileIdsForImport(teacherId, row);
+      if (profileIds.length === 0) {
+        errors.push(`Dòng ${row.rowNum}: Không tìm thấy học sinh "${studentLabel}" trong danh sách của bạn`);
         continue;
       }
 
-      // Find teacher's lesson on that date where student is participant
-      const lesson = await this.lessonRepo
+      // Tìm buổi học của giáo viên trong ngày đó có học sinh này tham gia
+      const qb = this.lessonRepo
         .createQueryBuilder('l')
-        .innerJoin('l.participants', 'p', 'p.studentId = :studentId', { studentId: student.id })
+        .innerJoinAndSelect('l.participants', 'p', 'p.studentId IN (:...profileIds)', { profileIds })
+        .leftJoinAndSelect('l.class', 'class')
         .where('l.teacherId = :teacherId', { teacherId })
-        .andWhere('l.date = :date', { date })
-        .getOne();
+        .andWhere('l.date = :date', { date: row.date });
+      if (row.startTime) qb.andWhere('l.startTime = :startTime', { startTime: row.startTime });
+      const lessons = await qb.getMany();
 
-      if (!lesson) {
-        errors.push(`Dòng ${rowNum}: Không tìm thấy buổi học ngày "${date}" cho học sinh "${email}"`);
+      let matches = lessons.flatMap((lesson) =>
+        lesson.participants.map((p) => ({ lesson, studentId: p.studentId })),
+      );
+      if (matches.length > 1 && row.className) {
+        const sameClass = matches.filter((m) => m.lesson.class?.name === row.className);
+        if (sameClass.length > 0) matches = sameClass;
+      }
+
+      if (matches.length === 0) {
+        errors.push(`Dòng ${row.rowNum}: Không tìm thấy buổi học ngày "${row.date}" cho học sinh "${studentLabel}"`);
+        continue;
+      }
+      if (matches.length > 1) {
+        errors.push(
+          `Dòng ${row.rowNum}: Có nhiều buổi học ngày "${row.date}" khớp với "${studentLabel}". Hãy thêm cột Email và Thời gian để xác định đúng buổi`,
+        );
         continue;
       }
 
       await this.createOrUpdateLog(teacherId, {
-        lessonId: lesson.id,
-        studentId: student.id,
-        content,
-        homework,
-        attitude: attitude || 'Tốt',
-        comment,
-        note,
+        lessonId: matches[0].lesson.id,
+        studentId: matches[0].studentId,
+        content: row.content,
+        homework: row.homework,
+        attitude: row.attitude === undefined ? undefined : row.attitude || 'Tốt',
+        comment: row.comment,
+        note: row.note,
       });
 
       successCount++;
     }
 
     return { successCount, errors };
+  }
+
+  /** Nhật ký và buổi học tham chiếu tới hồ sơ học sinh, không phải id tài khoản. */
+  private async findProfileIdsForImport(
+    teacherId: string,
+    row: { email: string; studentName: string },
+  ): Promise<string[]> {
+    if (!this.teacherStudentRepo) return [];
+    const profiles = await this.teacherStudentRepo.find({
+      where: row.email
+        ? [
+            { teacherId, email: row.email },
+            { teacherId, studentAccount: { email: row.email } },
+          ]
+        : { teacherId, fullName: row.studentName },
+    });
+    return profiles.map((p) => p.id);
   }
 }

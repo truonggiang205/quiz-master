@@ -77,4 +77,44 @@ describe('ScheduleService - Logic & Validations', () => {
       BadRequestException,
     );
   });
+
+  describe('Ràng buộc tài chính khi điểm danh', () => {
+    const build = (paidAmount: number, participants: any[]) => {
+      const lesson = {
+        id: 'l-1', teacherId: 't-1', classId: 'c-1', date: '2026-10-18', startTime: '08:00', endTime: '09:00',
+        status: 'SCHEDULED', feePerLesson: 100000, participants,
+      };
+      return new ScheduleService(
+        { findOne: async () => lesson, find: async () => [lesson] } as any,
+        { find: async () => [] } as any,
+        {} as any,
+        {} as any,
+        { findOne: async () => ({ paidAmount, surcharge: 0, discount: 0 }) } as any,
+        { syncTuitionData: async () => {} } as any,
+        { transaction: async (cb: any) => cb({ save: async (x: any) => x }) } as any,
+      );
+    };
+    const attended = () => [{ studentId: 's-1', attendanceStatus: 'ATTENDED', feeAmount: 100000 }];
+
+    it('chặn đánh dấu vắng khi học sinh đã nộp đủ tiền buổi đó', async () => {
+      await expect(
+        build(100000, attended()).updateLesson('t-1', 'l-1', {
+          participants: [{ studentId: 's-1', attendanceStatus: 'ABSENT' }],
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('cho phép đánh dấu vắng khi chưa nộp tiền, và nghỉ có phép khi đã nộp (vẫn tính phí)', async () => {
+      await expect(
+        build(0, attended()).updateLesson('t-1', 'l-1', {
+          participants: [{ studentId: 's-1', attendanceStatus: 'ABSENT' }],
+        }),
+      ).resolves.toBeDefined();
+      await expect(
+        build(100000, attended()).updateLesson('t-1', 'l-1', {
+          participants: [{ studentId: 's-1', attendanceStatus: 'EXCUSED' }],
+        }),
+      ).resolves.toBeDefined();
+    });
+  });
 });

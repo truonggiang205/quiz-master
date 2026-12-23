@@ -1021,6 +1021,29 @@ describe('Tuition Financial Integrity Verification - 36 Scenario Test Matrix', (
     ).rejects.toThrow(BadRequestException);
   });
 
+  it('TC-22b: Hai yêu cầu hoàn tiền song song: yêu cầu sau thấy trạng thái mới sau khi có khóa và bị từ chối', async () => {
+    const saved: any[] = [];
+    // Lần đọc đầu là dữ liệu cũ, lần đọc có khóa thấy giao dịch đã được request kia hoàn tiền
+    const findOne = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 'pay-1', teacherId: 't-1', tuitionItemId: 'tui-1', amount: 100000, status: 'COMPLETED' })
+      .mockResolvedValueOnce({ id: 'pay-1', teacherId: 't-1', tuitionItemId: 'tui-1', amount: 100000, status: 'REFUNDED' });
+    const dataSource = {
+      transaction: async (cb: any) =>
+        cb({
+          findOne: async () => ({ id: 'tui-1', teacherId: 't-1' }),
+          getRepository: () => ({ findOne, save: async (x: any) => saved.push(x) }),
+        }),
+    };
+    const service = new TuitionService(
+      {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, dataSource as any,
+    );
+
+    await expect(service.refundPayment('t-1', 'pay-1')).rejects.toThrow(BadRequestException);
+    expect(findOne.mock.calls[1][0].lock).toEqual({ mode: 'pessimistic_write' });
+    expect(saved).toHaveLength(0);
+  });
+
   // TC-23: Over refund
   it('TC-23: Over refund: Từ chối hoàn tiền vượt quá số tiền của giao dịch gốc', async () => {
     const payment = {

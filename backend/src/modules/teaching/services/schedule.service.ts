@@ -15,6 +15,7 @@ import { findOwnStudent } from '../utils/teacher-student.util.js';
 import { TeacherStudentEntity } from '../../students/entities/teacher-student.entity.js';
 import { TuitionService } from './tuition.service.js';
 import { CreateLessonDto, UpdateLessonDto } from '../dto/schedule.dto.js';
+import { findStudentProfile, resolveStudentProfile } from '../utils/student-profile.util.js';
 import crypto from 'crypto';
 
 @Injectable()
@@ -269,70 +270,18 @@ export class ScheduleService {
     return classEntity;
   }
 
-  /**
-   * Phân giải một ID học sinh bất kỳ (profile id hoặc studentAccountId) sang
-   * hồ sơ chuẩn TeacherStudentEntity có teacherId trùng khớp.
-   * Nếu là học sinh từ lớp học có tài khoản UserEntity nhưng chưa có hồ sơ TeacherStudent,
-   * tự động tạo hồ sơ đồng bộ an toàn để thỏa mãn foreign key constraint.
-   */
+  /** Phân giải id hồ sơ hoặc id tài khoản sang hồ sơ học sinh của giáo viên. */
   async resolveStudentProfile(
     teacherId: string,
     rawStudentId: string,
     classEntity?: ClassEntity | null,
   ): Promise<TeacherStudentEntity> {
-    if (!this.teacherStudentRepo) {
-      throw new BadRequestException('Hệ thống quản lý học sinh không khả dụng');
-    }
-
-    // 1. Tra cứu trực tiếp theo profile id hoặc studentAccountId thuộc về giáo viên hiện tại
-    let profile = await this.teacherStudentRepo.findOne({
-      where: [
-        { id: rawStudentId, teacherId },
-        { studentAccountId: rawStudentId, teacherId },
-      ],
-      relations: { studentAccount: true },
-    });
-
-    if (profile) {
-      if (profile.teacherId !== teacherId) {
-        throw new ForbiddenException('Bạn không có quyền thao tác trên hồ sơ học sinh này');
-      }
-      return profile;
-    }
-
-    // 2. Nếu chưa có hồ sơ TeacherStudent, kiểm tra xem rawStudentId có phải là UserEntity
-    // thuộc về lớp học của giáo viên hoặc danh sách học sinh của giáo viên không
-    if (this.userRepo) {
-      const studentUser = await this.userRepo.findOne({ where: { id: rawStudentId } });
-      if (studentUser) {
-        const isClassStudent = classEntity?.students?.some((s) => s.id === studentUser.id);
-        const teacher = await this.userRepo.findOne({
-          where: { id: teacherId },
-          relations: { students: true },
-        });
-        const isTeacherStudent = teacher?.students?.some((s) => s.id === studentUser.id);
-
-        if (isClassStudent || isTeacherStudent) {
-          // Tạo hồ sơ tự động để đảm bảo tồn tại bản ghi trong teacher_student_profiles
-          profile = this.teacherStudentRepo.create({
-            id: `ts-${Date.now()}-${studentUser.id.slice(-6)}-${crypto.randomBytes(3).toString('hex')}`,
-            teacherId,
-            studentAccountId: studentUser.id,
-            fullName: studentUser.name,
-            email: studentUser.email,
-            phone: studentUser.phone || null,
-            school: studentUser.school || null,
-            avatar: studentUser.avatar || null,
-            status: studentUser.isActive !== false ? 'ACTIVE' : 'INACTIVE',
-            note: classEntity ? `Tự động tạo từ lớp ${classEntity.name}` : 'Tự động tạo từ tài khoản học sinh',
-          });
-          return await this.teacherStudentRepo.save(profile);
-        }
-      }
-    }
-
-    // 3. Nếu không tìm thấy hoặc không thuộc sở hữu giáo viên hiện tại, báo lỗi 400 rõ ràng
-    throw new BadRequestException('Học sinh không tồn tại trong hồ sơ học sinh của giáo viên');
+    return resolveStudentProfile(
+      { teacherStudentRepo: this.teacherStudentRepo, userRepo: this.userRepo },
+      teacherId,
+      rawStudentId,
+      classEntity,
+    );
   }
 
   async createLesson(teacherId: string, dto: CreateLessonDto) {
@@ -389,14 +338,12 @@ export class ScheduleService {
 
       const current = new Date(start);
       while (current <= end && datesToSchedule.length < 100) {
-        const dayOfWeek = current.getDay(); // 0 = Sun, 1 = Mon...
+        // Chuỗi YYYY-MM-DD được đọc là 0h UTC, nên phải dùng các hàm UTC để không lệch ngày
+        const dayOfWeek = current.getUTCDay(); // 0 = Sun, 1 = Mon...
         if (dto.recurring.daysOfWeek.includes(dayOfWeek)) {
-          const yyyy = current.getFullYear();
-          const mm = String(current.getMonth() + 1).padStart(2, '0');
-          const dd = String(current.getDate()).padStart(2, '0');
-          datesToSchedule.push(`${yyyy}-${mm}-${dd}`);
+          datesToSchedule.push(current.toISOString().substring(0, 10));
         }
-        current.setDate(current.getDate() + 1);
+        current.setUTCDate(current.getUTCDate() + 1);
       }
 
       if (datesToSchedule.length === 0) {
@@ -411,7 +358,6 @@ export class ScheduleService {
       await this.checkConflict(teacherId, date, dto.startTime, dto.endTime);
     }
 
-    // 6. Transactional creation
     // 6. Transactional creation
     const result = await this.dataSource.transaction(async (manager) => {
       const createdLessons: LessonEntity[] = [];
@@ -505,14 +451,9 @@ export class ScheduleService {
       );
     }
 
-    // Bảo vệ ràng buộc tài chính nếu giảm tiền, hủy buổi hoặc đổi tháng
-    if (dto.status === 'CANCELLED' && lesson.status !== 'CANCELLED') {
-      await this.validateFinancialIntegrity(teacherId, lesson, 'CANCEL');
-    } else if (newMonth !== oldMonth) {
-      await this.validateFinancialIntegrity(teacherId, lesson, 'MOVE_MONTH');
-    } else if (dto.feePerLesson !== undefined && dto.feePerLesson < Number(lesson.feePerLesson || 0)) {
-      await this.validateFinancialIntegrity(teacherId, lesson, 'FEE_CHANGE', dto.feePerLesson);
-    }
+    // Bảo vệ ràng buộc tài chính nếu giảm tiền, hủy buổi, đổi tháng hoặc đánh dấu vắng
+    const leavesMonth = dto.status === 'CANCELLED' || newMonth !== oldMonth;
+    await this.validateFinancialIntegrity(teacherId, lesson, leavesMonth ? null : dto);
 
     const updated = await this.dataSource.transaction(async (manager) => {
       lesson.title = dto.title ?? lesson.title;
@@ -578,7 +519,7 @@ export class ScheduleService {
     }
 
     // Bảo vệ ràng buộc tài chính: Không cho phép xóa buổi học nếu đã phát sinh thanh toán vượt quá
-    await this.validateFinancialIntegrity(teacherId, lesson, 'DELETE');
+    await this.validateFinancialIntegrity(teacherId, lesson, null);
 
     const month = lesson.date.substring(0, 7);
     await this.lessonRepo.remove(lesson);
@@ -620,75 +561,83 @@ export class ScheduleService {
 
   /**
    * Kiểm tra ràng buộc tài chính: Không cho phép thao tác làm tổng học phí giảm xuống thấp hơn số tiền học sinh đã thanh toán.
+   * `change` là null khi buổi học không còn được tính trong tháng (xóa, hủy, dời sang tháng khác).
    */
   private async validateFinancialIntegrity(
     teacherId: string,
     lesson: LessonEntity,
-    action: 'DELETE' | 'CANCEL' | 'MOVE_MONTH' | 'FEE_CHANGE',
-    newFeePerLesson?: number,
+    change: Pick<UpdateLessonDto, 'feePerLesson' | 'participants'> | null,
   ) {
-    const month = lesson.date.substring(0, 7);
-    const studentIds = new Set<string>();
+    if (lesson.status === 'CANCELLED') return; // Buổi đã hủy không đóng góp học phí
 
-    if (lesson.participants && lesson.participants.length > 0) {
-      for (const p of lesson.participants) {
-        if (p.studentId) studentIds.add(p.studentId);
+    const lessonParticipants = lesson.participants || [];
+    const participantFee = (
+      attendanceStatus: string | undefined,
+      feeAmount: number | null | undefined,
+      lessonFee: number,
+    ) => (attendanceStatus === 'ABSENT' ? 0 : Number(feeAmount ?? lessonFee ?? 0));
+
+    // 1. Học phí của buổi này trước và sau thay đổi, theo từng học sinh (cùng quy tắc với syncTuitionData)
+    const oldFee = Number(lesson.feePerLesson || 0);
+    const newFee = change?.feePerLesson ?? oldFee;
+    const feeDrops = new Map<string, number>();
+
+    if (lessonParticipants.length > 0) {
+      const hasParticipantUpdates = Boolean(change?.participants?.length);
+      for (const p of lessonParticipants) {
+        const before = participantFee(p.attendanceStatus, p.feeAmount, oldFee);
+        let after = 0;
+        if (change) {
+          const update = change.participants?.find((u) => u.studentId === p.studentId);
+          const nextFee = hasParticipantUpdates
+            ? (update?.feeAmount ?? p.feeAmount)
+            : (change.feePerLesson ?? p.feeAmount);
+          after = participantFee(update?.attendanceStatus ?? p.attendanceStatus, nextFee, newFee);
+        }
+        if (after < before) feeDrops.set(p.studentId, before - after);
       }
     } else if (lesson.classId.startsWith('private-')) {
-      studentIds.add(lesson.classId.replace('private-', ''));
+      const after = change ? newFee : 0;
+      if (after < oldFee) {
+        const rawStudentId = lesson.classId.replace('private-', '');
+        const profile = await findStudentProfile(this.teacherStudentRepo, teacherId, rawStudentId);
+        feeDrops.set(profile?.id ?? rawStudentId, oldFee - after);
+      }
     }
+    if (feeDrops.size === 0) return;
 
-    if (studentIds.size === 0) return;
-
-    const allMonthLessons = await this.lessonRepo.find({
-      where: { teacherId },
-    });
-    const validMonthLessons = allMonthLessons.filter(
-      (l) => l.date.startsWith(month) && l.status !== 'CANCELLED',
+    // 2. Học phí hiện tại của lớp trong tháng, tính lại từ lịch dạy
+    const month = lesson.date.substring(0, 7);
+    const monthLessons = (await this.lessonRepo.find({ where: { teacherId } })).filter(
+      (l) => l.classId === lesson.classId && l.date.startsWith(month) && l.status !== 'CANCELLED',
     );
-    const validLessonIds = validMonthLessons.map((l) => l.id);
+    const otherLessons = monthLessons.filter((l) => l.id !== lesson.id);
+    const otherParticipants = otherLessons.length
+      ? await this.participantRepo.find({ where: { lessonId: In(otherLessons.map((l) => l.id)) } })
+      : [];
 
-    let allParticipants: LessonParticipantEntity[] = [];
-    if (validLessonIds.length > 0) {
-      allParticipants = await this.participantRepo.find({
-        where: { lessonId: In(validLessonIds) },
-      });
-    }
-
-    for (const studentId of studentIds) {
+    for (const [studentId, drop] of feeDrops) {
       const tuitionItem = await this.tuitionRepo.findOne({
         where: { teacherId, classId: lesson.classId, studentId, month },
       });
-
       if (!tuitionItem || Number(tuitionItem.paidAmount) <= 0) continue;
 
-      let simulatedBaseAmount = 0;
+      const own = lessonParticipants.find((p) => p.studentId === studentId);
+      let simulatedBaseAmount =
+        (own ? participantFee(own.attendanceStatus, own.feeAmount, oldFee) : oldFee) - drop;
 
-      for (const otherLesson of validMonthLessons) {
-        if (action === 'DELETE' && otherLesson.id === lesson.id) continue;
-        if (action === 'CANCEL' && otherLesson.id === lesson.id) continue;
-        if (action === 'MOVE_MONTH' && otherLesson.id === lesson.id) continue;
-
-        let feeForThisLesson = 0;
-        if (otherLesson.id === lesson.id && action === 'FEE_CHANGE' && newFeePerLesson !== undefined) {
-          feeForThisLesson = newFeePerLesson;
-        } else {
-          const part = allParticipants.find(
-            (p) => p.lessonId === otherLesson.id && p.studentId === studentId,
+      for (const other of otherLessons) {
+        const parts = otherParticipants.filter((p) => p.lessonId === other.id);
+        const part = parts.find((p) => p.studentId === studentId);
+        if (part) {
+          simulatedBaseAmount += participantFee(
+            part.attendanceStatus,
+            part.feeAmount,
+            Number(other.feePerLesson || 0),
           );
-          if (part) {
-            if (part.attendanceStatus === 'ABSENT') continue;
-            feeForThisLesson = Number(
-              part.feeAmount !== null && part.feeAmount !== undefined
-                ? part.feeAmount
-                : otherLesson.feePerLesson || 0,
-            );
-          } else if (otherLesson.classId === `private-${studentId}`) {
-            feeForThisLesson = Number(otherLesson.feePerLesson || 0);
-          }
+        } else if (parts.length === 0 && other.classId.startsWith('private-')) {
+          simulatedBaseAmount += Number(other.feePerLesson || 0);
         }
-
-        simulatedBaseAmount += feeForThisLesson;
       }
 
       const simulatedTotalAmount = Math.max(

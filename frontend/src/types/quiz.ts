@@ -44,4 +44,6 @@ export interface CreateQuizInput {
   showExplanation?: boolean;
   answerReleaseAt?: string | null;
   totalPoints?: number;
+  classId?: string | null;
+  assignedStudentIds?: string[];
 }

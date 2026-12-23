@@ -3,77 +3,62 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuizStore } from '../../stores/quiz.store';
 import { Clock, AlertCircle, Play } from 'lucide-react';
 import { quizService } from '../../services/quiz.service';
+import { useUiStore } from '../../stores/ui.store';
+import { submissionToast, submitCurrentExam } from '../../utils/exam-submission';
 
 export const GlobalQuizTimer: React.FC = () => {
-  const { currentQuiz, remainingSeconds, isTimerRunning, decrementTimer, resetExam, startedAtMs } = useQuizStore();
+  const { currentQuiz, attemptId, remainingSeconds, isTimerRunning, syncTimer, resetExam } = useQuizStore();
+  const { addToast } = useUiStore();
   const location = useLocation();
   const navigate = useNavigate();
-  const staleCheckDoneRef = useRef(false);
+  const submittingRef = useRef<string | null>(null);
 
-  // Main countdown interval
+  const takeQuizPath = currentQuiz ? `/student/quizzes/${currentQuiz.id}/take` : null;
+  const isOnExamPage = location.pathname === takeQuizPath;
+
+  // Main countdown, re-synced as soon as the tab becomes visible again
   useEffect(() => {
     if (!isTimerRunning) return;
-    const timer = setInterval(() => {
-      decrementTimer();
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [isTimerRunning, decrementTimer]);
-
-  // Correct timer drift when user returns to tab after being away
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && isTimerRunning && startedAtMs && currentQuiz) {
-        const totalSeconds = currentQuiz.durationMinutes * 60;
-        const elapsedSeconds = Math.floor((Date.now() - startedAtMs) / 1000);
-        const correctedRemaining = Math.max(0, totalSeconds - elapsedSeconds);
-        // Sync the store's remaining time with wall clock
-        useQuizStore.setState({ remainingSeconds: correctedRemaining });
-      }
+    syncTimer();
+    const timer = setInterval(syncTimer, 1000);
+    document.addEventListener('visibilitychange', syncTimer);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', syncTimer);
     };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isTimerRunning, startedAtMs, currentQuiz]);
+  }, [isTimerRunning, syncTimer]);
 
-  // Detect stale/orphaned exam state: quiz deleted or time truly elapsed
+  // Time ran out while the student was on another page: hand the paper in for them
   useEffect(() => {
-    if (!isTimerRunning || !currentQuiz || staleCheckDoneRef.current) return;
-    staleCheckDoneRef.current = true;
+    if (!attemptId || remainingSeconds > 0 || isOnExamPage || submittingRef.current === attemptId) return;
+    submittingRef.current = attemptId;
+    submitCurrentExam()
+      .then((submission) => addToast(submissionToast(submission)))
+      .catch(() => addToast({
+        type: 'warning',
+        title: 'Hết thời gian làm bài',
+        message: 'Chưa gửi được bài từ thiết bị này. Hệ thống sẽ tự thu bài theo câu trả lời đã lưu.',
+      }))
+      .finally(() => {
+        // The student may have opened another exam in the meantime
+        if (useQuizStore.getState().attemptId === attemptId) resetExam();
+      });
+  }, [attemptId, remainingSeconds, isOnExamPage, resetExam, addToast]);
 
-    const checkStale = async () => {
-      // 1. Wall-clock check: if startedAtMs is set and time already ran out
-      if (startedAtMs) {
-        const totalSeconds = currentQuiz.durationMinutes * 60;
-        const elapsedSeconds = Math.floor((Date.now() - startedAtMs) / 1000);
-        if (elapsedSeconds >= totalSeconds) {
-          // Time truly expired, reset orphan state
-          resetExam();
-          return;
-        }
-      }
-
-      // 2. API check: verify quiz still exists and is still PUBLISHED
-      try {
-        await quizService.getQuizById(currentQuiz.id);
-      } catch {
-        // Quiz was deleted or unpublished — clear stale state
-        resetExam();
-      }
-    };
-
-    checkStale();
-  }, [isTimerRunning, currentQuiz, startedAtMs, resetExam]);
-
-  // Reset staleCheckDoneRef when quiz changes
+  // Drop the local exam only when the server says the quiz is gone, not on a network error
+  const quizId = currentQuiz?.id;
   useEffect(() => {
-    staleCheckDoneRef.current = false;
-  }, [currentQuiz?.id]);
+    if (!quizId || !isTimerRunning) return;
+    quizService.getQuizById(quizId).catch((error) => {
+      if (error?.response?.status === 404) resetExam();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- check once per quiz
+  }, [quizId, resetExam]);
 
-  if (!isTimerRunning || !currentQuiz) return null;
+  if (!isTimerRunning || !currentQuiz || !takeQuizPath) return null;
 
-  const takeQuizPath = `/student/quizzes/${currentQuiz.id}/take`;
-  
   // If user is currently taking the quiz, don't show the global popup
-  if (location.pathname === takeQuizPath) return null;
+  if (isOnExamPage) return null;
 
   const minutes = Math.floor(remainingSeconds / 60);
   const seconds = remainingSeconds % 60;

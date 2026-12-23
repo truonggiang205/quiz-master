@@ -2,6 +2,7 @@ import 'dotenv/config';
 import mysql from 'mysql2/promise';
 import { createBaselineSchema } from '../migrations/create-baseline-schema.js';
 import { createQuizAttemptsTable } from '../migrations/create-quiz-attempts.js';
+import { createSystemSettingsTable } from '../migrations/create-system-settings.js';
 
 /**
  * One command to build a fresh LOCAL database: creates it when missing, then
@@ -41,6 +42,7 @@ async function initLocalDatabase() {
   const migrations: Array<{ confirm: string; run: () => Promise<unknown> }> = [
     { confirm: 'baseline-schema-v1', run: () => createBaselineSchema() },
     { confirm: 'quiz-attempts-v1', run: () => createQuizAttemptsTable() },
+    { confirm: 'system-settings-v1', run: () => createSystemSettingsTable() },
   ];
   for (const { confirm, run } of migrations) {
     process.env.DB_MIGRATION_CONFIRM = confirm;

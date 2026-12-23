@@ -6,6 +6,10 @@ import { UserEntity } from '../../entities/user.entity.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { MailerModule } from '../mailer/mailer.module.js';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { AccountAccessService } from './account-access.service.js';
+import { authThrottlerOptions } from './auth-throttle.js';
+import { getJwtSecret } from '../../common/config/jwt.config.js';
 import { JwtStrategy } from '../../common/guards/jwt.strategy.js';
 
 @Global()
@@ -14,13 +18,13 @@ import { JwtStrategy } from '../../common/guards/jwt.strategy.js';
     TypeOrmModule.forFeature([UserEntity]), 
     MailerModule,
     PassportModule.register({ defaultStrategy: 'jwt' }),
-    JwtModule.register({
-      secret: process.env.JWT_SECRET || 'development-secret-quizmaster-2026',
-      signOptions: { expiresIn: '1d' },
-    })
+    JwtModule.registerAsync({
+      useFactory: () => ({ secret: getJwtSecret(), signOptions: { expiresIn: '1d' } }),
+    }),
+    ThrottlerModule.forRootAsync({ useFactory: authThrottlerOptions }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
-  exports: [AuthService, PassportModule, JwtModule],
+  providers: [AuthService, AccountAccessService, JwtStrategy],
+  exports: [AuthService, AccountAccessService, PassportModule, JwtModule],
 })
 export class AuthModule {}

@@ -12,7 +12,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
-import { AdminSettingsService, SystemSettings } from './admin-settings.service.js';
+import { UpdateSettingsDto } from './dto/update-settings.dto.js';
+import { AdminSettingsService } from './admin-settings.service.js';
 import { createSuccessResponse } from '../../common/dto/api-response.dto.js';
 
 @ApiTags('Admin Settings')
@@ -43,7 +44,7 @@ export class AdminSettingsController {
   @ApiOperation({ summary: 'Cập nhật cấu hình hệ thống (Admin)' })
   updateSettings(
     @CurrentUser() user: any,
-    @Body() updates: Partial<SystemSettings>,
+    @Body() updates: UpdateSettingsDto,
     @Headers('x-user-role') _roleHeader?: string,
   ) {
     this.checkAdmin(user);

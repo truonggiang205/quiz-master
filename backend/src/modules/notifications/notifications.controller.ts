@@ -5,7 +5,7 @@ import {
   Param,
   Post,
   Body,
-  UnauthorizedException,
+  ForbiddenException,
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
@@ -13,7 +13,7 @@ import { NotificationsService } from './notifications.service.js';
 import { createSuccessResponse } from '../../common/dto/api-response.dto.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { UserEntity } from '../../entities/user.entity.js';
-import { NotificationTargetRole } from '../../entities/notification.entity.js';
+import { BroadcastNotificationDto } from './dto/broadcast.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 
 @ApiTags('Notifications')
@@ -49,10 +49,10 @@ export class NotificationsController {
   @ApiOperation({ summary: 'Phát thông báo chung (Admin)' })
   async broadcastNotification(
     @CurrentUser() user: UserEntity,
-    @Body() dto: { title: string; message: string; targetRole: NotificationTargetRole }
+    @Body() dto: BroadcastNotificationDto
   ) {
     if (user.role !== 'ADMIN') {
-      throw new UnauthorizedException('Chỉ Admin mới có quyền phát thông báo chung');
+      throw new ForbiddenException('Chỉ Admin mới có quyền phát thông báo chung');
     }
     const data = await this.notificationsService.broadcastGeneralNotification(
       dto.title,

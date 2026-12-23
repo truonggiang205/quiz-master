@@ -1,13 +1,19 @@
-import { Injectable, ExecutionContext, UnauthorizedException, CanActivate, Optional } from '@nestjs/common';
+import { Injectable, ExecutionContext, CanActivate, Optional } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
+import { getJwtSecret } from '../config/jwt.config.js';
+import { sessionInvalid } from '../errors.js';
+import { AccountAccessService } from '../../modules/auth/account-access.service.js';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly jwtService: JwtService,
     @Optional() private readonly reflector?: Reflector,
+    // Not @Optional(): Nest must refuse to start rather than skip the account
+    // check. Only unit tests that build the guard by hand leave it out.
+    private readonly accountAccess?: AccountAccessService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -24,30 +30,31 @@ export class JwtAuthGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const authHeader = request.headers.authorization;
     if (!authHeader || typeof authHeader !== 'string') {
-      throw new UnauthorizedException('Bạn chưa đăng nhập hoặc phiên đã hết hạn');
+      throw sessionInvalid();
     }
 
     const parts = authHeader.split(' ');
     if (parts.length !== 2 || parts[0] !== 'Bearer' || !parts[1].trim()) {
-      throw new UnauthorizedException('Bạn chưa đăng nhập hoặc phiên đã hết hạn');
+      throw sessionInvalid();
     }
 
     const token = parts[1].trim();
+    let payload: any;
     try {
-      const payload = await this.jwtService.verifyAsync(token, {
-        secret: process.env.JWT_SECRET || 'development-secret-quizmaster-2026',
-      });
-      
-      if (!payload || !payload.sub || !payload.role) {
-        throw new UnauthorizedException('Phiên đăng nhập không hợp lệ');
-      }
-
-      // Lấy id, email, role từ payload
-      request.user = { id: payload.sub, email: payload.email, role: payload.role, name: payload.name };
+      payload = await this.jwtService.verifyAsync(token, { secret: getJwtSecret() });
     } catch {
-      throw new UnauthorizedException('Bạn chưa đăng nhập hoặc phiên đã hết hạn');
+      throw sessionInvalid();
     }
+    if (!payload || !payload.sub || !payload.role) {
+      throw sessionInvalid('Phiên đăng nhập không hợp lệ');
+    }
+
+    // Outside the try block: a database outage must surface as a server error,
+    // not sign every user out. The role comes from the database, so a demotion
+    // applies immediately.
+    request.user = this.accountAccess
+      ? await this.accountAccess.resolve(payload)
+      : { id: payload.sub, email: payload.email, role: payload.role, name: payload.name };
     return true;
   }
 }
-

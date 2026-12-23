@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { statementLabel } from '../../utils/quiz.utils';
 import { useParams, useNavigate, Link } from 'react-router-dom';
+import Latex from 'react-latex-next';
 import { submissionService } from '../../services/submission.service';
 import { Submission, DetailedAnswerReview } from '../../types/submission';
 import { useUiStore } from '../../stores/ui.store';
@@ -155,7 +156,7 @@ export const TeacherGradingPage: React.FC = () => {
             </div>
 
             <div className="prose dark:prose-invert max-w-none text-slate-800 dark:text-slate-200 mb-6 font-medium">
-              <div dangerouslySetInnerHTML={{ __html: ans.questionContent }} />
+              <Latex>{ans.questionContent || ''}</Latex>
               {ans.questionImageUrl && (
                 <div className="mt-4">
                   <img src={resolveImageUrl(ans.questionImageUrl)} alt="Đề bài" className="max-w-full rounded-xl border border-slate-200 dark:border-slate-700" style={{ maxHeight: '300px' }} />

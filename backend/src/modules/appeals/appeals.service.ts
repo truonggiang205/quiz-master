@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AppealEntity, AppealStatus } from '../../entities/appeal.entity.js';
@@ -29,7 +29,7 @@ export class AppealsService {
     }
     
     if (submission.studentId !== studentId) {
-      throw new UnauthorizedException('Bạn không phải chủ nhân bài nộp này');
+      throw new ForbiddenException('Bạn không phải chủ nhân bài nộp này');
     }
 
     const quiz = await this.quizRepo.findOneBy({ id: submission.quizId });
@@ -100,7 +100,7 @@ export class AppealsService {
     }
 
     if (appeal.teacherId !== teacherId) {
-      throw new UnauthorizedException('Bạn không có quyền xử lý phúc khảo này');
+      throw new ForbiddenException('Bạn không có quyền xử lý phúc khảo này');
     }
 
     appeal.status = status;

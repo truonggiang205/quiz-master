@@ -9,6 +9,7 @@ import { Repository } from 'typeorm';
 import { ScoreRecordEntity, AssessmentType } from '../entities/score-record.entity.js';
 import { ClassEntity } from '../../../entities/class.entity.js';
 import { UserEntity } from '../../../entities/user.entity.js';
+import { findOwnStudent } from '../utils/teacher-student.util.js';
 import { TeacherStudentEntity } from '../../students/entities/teacher-student.entity.js';
 import { LessonEntity } from '../entities/lesson.entity.js';
 import { CreateScoreDto, UpdateScoreDto } from '../dto/score.dto.js';
@@ -134,45 +135,27 @@ export class ScoresService {
 
     if (!classEntity && classId.startsWith('private-')) {
       const studentId = classId.replace('private-', '');
-      let studentName = '';
-      let studentUser: UserEntity | null = null;
+      const student = await findOwnStudent(teacherId, studentId, this.userRepo, this.teacherStudentRepo);
 
-      if (this.teacherStudentRepo) {
-        const ts = await this.teacherStudentRepo.findOne({
-          where: [{ id: studentId, teacherId }, { studentAccountId: studentId, teacherId }],
-        });
-        if (ts) {
-          studentName = ts.fullName;
-          if (ts.studentAccountId) {
-            studentUser = await this.userRepo.findOne({ where: { id: ts.studentAccountId } });
-          }
-        }
-      }
-
-      if (!studentName) {
-        studentUser = await this.userRepo.findOne({ where: { id: studentId } });
-        if (studentUser) studentName = studentUser.name;
-      }
-
-      if (studentName) {
+      if (student) {
         const rawCode = `PV${studentId.replace(/\D/g, '').slice(-4)}${Math.floor(1000 + Math.random() * 9000)}`;
         classEntity = this.classRepo.create({
           id: classId,
-          name: `Kèm 1-1: ${studentName}`,
+          name: `Kèm 1-1: ${student.name}`,
           subject: 'Gia sư cá nhân',
           description: 'Lớp học riêng 1 kèm 1',
           inviteCode: rawCode,
           isPrivate: true,
           teacherId,
-          students: studentUser ? [studentUser] : [],
+          students: student.account ? [student.account] : [],
         });
         await this.classRepo.save(classEntity);
       }
-    } else if (classEntity && classId.startsWith('private-') && (!classEntity.students || classEntity.students.length === 0)) {
+    } else if (classEntity?.teacherId === teacherId && classId.startsWith('private-') && (!classEntity.students || classEntity.students.length === 0)) {
       const studentId = classId.replace('private-', '');
-      const student = await this.userRepo.findOne({ where: { id: studentId } });
-      if (student) {
-        classEntity.students = [student];
+      const student = await findOwnStudent(teacherId, studentId, this.userRepo, this.teacherStudentRepo);
+      if (student?.account) {
+        classEntity.students = [student.account];
         await this.classRepo.save(classEntity);
       }
     }

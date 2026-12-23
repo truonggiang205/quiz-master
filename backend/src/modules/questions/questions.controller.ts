@@ -17,6 +17,7 @@ import { QuestionsService } from './questions.service.js';
 import { CreateQuestionDto } from './dto/create-question.dto.js';
 import { UpdateQuestionDto } from './dto/update-question.dto.js';
 import { SyncQuestionsDiffDto } from './dto/sync-questions-diff.dto.js';
+import { BulkUpdateQuestionsDto, ImportFromBankDto } from './dto/bulk-questions.dto.js';
 import { SaveFromExamDto } from './dto/save-from-exam.dto.js';
 import { createSuccessResponse } from '../../common/dto/api-response.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
@@ -101,7 +102,7 @@ export class QuestionsController {
   @ApiOperation({ summary: 'Cập nhật hàng loạt câu hỏi (ví dụ: điểm số)' })
   async bulkUpdateQuestions(
     @Param('quizId') quizId: string,
-    @Body() dto: { questions: { id: string; points?: number; isLocked?: boolean }[] },
+    @Body() dto: BulkUpdateQuestionsDto,
     @CurrentUser() user: any,
   ) {
     const updated = await this.questionsService.bulkUpdateQuestions(quizId, dto.questions, user);
@@ -165,7 +166,7 @@ export class QuestionsController {
   @ApiOperation({ summary: 'Nhập câu hỏi từ ngân hàng vào bài kiểm tra' })
   async importFromBank(
     @Param('quizId') quizId: string,
-    @Body() dto: { questionIds: string[] },
+    @Body() dto: ImportFromBankDto,
     @CurrentUser() user: any,
   ) {
     const imported = await this.questionsService.importFromBank(quizId, dto.questionIds, user);

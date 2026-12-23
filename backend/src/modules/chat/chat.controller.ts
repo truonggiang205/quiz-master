@@ -35,7 +35,7 @@ export class ChatController {
 
   @Get('search-users')
   async searchUsers(@CurrentUser() user: UserEntity, @Query('q') q: string) {
-    const data = await this.chatService.searchUsers(q, user.id);
+    const data = await this.chatService.searchUsers(q, user);
     return createSuccessResponse(data);
   }
 }

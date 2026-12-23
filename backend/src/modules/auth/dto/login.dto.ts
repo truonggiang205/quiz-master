@@ -1,4 +1,4 @@
-import { IsEmail, IsNotEmpty, MinLength, MaxLength, IsOptional, IsEnum, IsDateString } from 'class-validator';
+import { IsEmail, IsString, IsNotEmpty, MinLength, MaxLength, IsOptional, IsEnum, IsDateString } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class LoginDto {
@@ -8,6 +8,7 @@ export class LoginDto {
   email!: string;
 
   @ApiProperty({ example: '123456', description: 'User password (at least 6 characters)' })
+  @IsString()
   @IsNotEmpty()
   @MinLength(6)
   @MaxLength(100)
@@ -16,7 +17,10 @@ export class LoginDto {
 
 export class RegisterDto {
   @ApiProperty({ example: 'Nguyễn Văn A', description: 'Full name' })
+  @IsString()
+  @IsString()
   @IsNotEmpty()
+  @MaxLength(255)
   name!: string;
 
   @ApiProperty({ example: 'student@example.com', description: 'User email' })
@@ -25,6 +29,7 @@ export class RegisterDto {
   email!: string;
 
   @ApiProperty({ example: '123456', description: 'User password' })
+  @IsString()
   @IsNotEmpty()
   @MinLength(6)
   @MaxLength(100)
@@ -58,6 +63,7 @@ export class VerifyOtpDto {
   email!: string;
 
   @ApiProperty({ example: '123456' })
+  @IsString()
   @IsNotEmpty()
   @MaxLength(10)
   otp!: string;
@@ -77,11 +83,13 @@ export class ResetPasswordDto {
   email!: string;
 
   @ApiProperty({ example: '123456' })
+  @IsString()
   @IsNotEmpty()
   @MaxLength(10)
   otp!: string;
 
   @ApiProperty({ example: 'newpassword123' })
+  @IsString()
   @IsNotEmpty()
   @MinLength(6)
   @MaxLength(100)

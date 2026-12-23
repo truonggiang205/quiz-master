@@ -149,7 +149,11 @@ export class QuestionsService {
     const existingCount = await this.questionRepo.count({ where: { quizId } });
 
     // Fetch bank questions
-    const bankQuestions = await this.questionRepo.findBy({ id: In(questionIds) });
+    const uniqueIds = [...new Set(questionIds)];
+    const bankQuestions = await this.questionRepo.findBy({ id: In(uniqueIds), teacherId: user.id, isBank: true });
+    if (bankQuestions.length !== uniqueIds.length) {
+      throw new ForbiddenException('Chỉ có thể nhập câu hỏi từ ngân hàng của chính bạn');
+    }
 
     // Clone them
     const newQuestions = bankQuestions.map((bankQ: QuestionEntity, idx: number) => {

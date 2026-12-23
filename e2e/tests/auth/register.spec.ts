@@ -67,9 +67,8 @@ test.describe('Phân hệ Xác thực - Kiểm thử Đăng ký tài khoản & K
       dob: '1990-05-15',
     });
 
-    // Backend trả về 401 Unauthorized khi email đã tồn tại.
-    // Interceptor Axios của Frontend bắt 401 và tự động chuyển hướng về /login hoặc hiển thị thông báo lỗi.
-    await expect(page).toHaveURL(/\/(register|login)/, { timeout: 10000 });
+    // Lỗi nghiệp vụ (409): giữ người dùng ở lại trang đăng ký.
+    await expect(page).toHaveURL(/\/register/, { timeout: 10000 });
   });
 
   test('TC-AUTH-011: Xác thực OTP thất bại khi nhập sai mã xác thực', async ({ page }) => {
@@ -86,8 +85,7 @@ test.describe('Phân hệ Xác thực - Kiểm thử Đăng ký tài khoản & K
     await expect(registerPage.otpInput).toBeVisible({ timeout: 10000 });
     await registerPage.submitOtp('000000'); // Mã OTP sai
 
-    // Backend trả về 401 khi OTP sai. Interceptor của Frontend xử lý 401 bằng cách chuyển hướng về /login
-    // hoặc giữ tại trang kèm thông báo lỗi.
-    await expect(page).toHaveURL(/\/(register|login)/, { timeout: 10000 });
+    // Lỗi nghiệp vụ (400): giữ người dùng ở lại trang nhập OTP.
+    await expect(page).toHaveURL(/\/register/, { timeout: 10000 });
   });
 });

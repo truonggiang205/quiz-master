@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { SubmissionsService } from './submissions.service.js';
+import { GradeSubmissionDto } from './dto/grade-submission.dto.js';
 import { SubmitQuizDto } from './dto/submit-quiz.dto.js';
 import { createSuccessResponse } from '../../common/dto/api-response.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
@@ -102,7 +103,7 @@ export class SubmissionsController {
   @ApiOperation({ summary: 'Chấm điểm tự luận cho học sinh' })
   async gradeSubmission(
     @Param('id') id: string,
-    @Body() dto: { grades: { questionId: string; scoreAwarded: number }[] },
+    @Body() dto: GradeSubmissionDto,
     @CurrentUser() user: any,
   ) {
     const res = await this.submissionsService.gradeSubmission(id, dto.grades, user.id);

@@ -37,7 +37,7 @@ export class QuizzesController {
     @Param('id') id: string,
     @CurrentUser() user: any,
   ) {
-    const quiz = await this.quizzesService.getQuizById(id, user.role);
+    const quiz = await this.quizzesService.getQuizById(id, user.role, user.id);
     return createSuccessResponse(quiz);
   }
 

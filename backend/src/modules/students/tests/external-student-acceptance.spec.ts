@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { createFakeNotifications } from './fake-notifications.js';
 import { StudentsService } from '../students.service.js';
 import { ScheduleService } from '../../teaching/services/schedule.service.js';
 import { TuitionService } from '../../teaching/services/tuition.service.js';
@@ -425,7 +426,7 @@ describe('External Student Acceptance & Integration Audit Suite (EXT-ACCEPT-01 -
       fakeTuitionRepo,
       fakePaymentRepo,
       { sendMail: async () => true } as any,
-      { sendNotification: async () => true } as any,
+      createFakeNotifications() as any,
     );
 
     scheduleService = new ScheduleService(
@@ -843,9 +844,9 @@ describe('External Student Acceptance & Integration Audit Suite (EXT-ACCEPT-01 -
     participantStore.push({ id: 'p-hist-1', lessonId: 'l-hist-1', studentId: originalProfileId });
     tuitionStore.push({ id: 't-hist-1', teacherId: 'teacher-a', studentId: originalProfileId, totalAmount: 400000 });
 
-    const linked = await studentsService.linkAccount('teacher-a', originalProfileId, {
-      emailOrAccountId: 'student_a@quiz.vn',
-    });
+    await studentsService.linkAccount('teacher-a', originalProfileId, { emailOrAccountId: 'student_a@quiz.vn' });
+    await studentsService.acceptInvite('student-account-a', 'teacher-a', originalProfileId);
+    const { student: linked } = await studentsService.getStudentDetail('teacher-a', originalProfileId);
 
     expect(linked.id).toBe(originalProfileId);
     expect(linked.studentAccountId).toBe('student-account-a');
@@ -873,6 +874,7 @@ describe('External Student Acceptance & Integration Audit Suite (EXT-ACCEPT-01 -
 
     // Link ext1 với student_a@quiz.vn -> thành công
     await studentsService.linkAccount('teacher-a', ext1.id, { emailOrAccountId: 'student_a@quiz.vn' });
+    await studentsService.acceptInvite('student-account-a', 'teacher-a', ext1.id);
 
     // ext2 cố link trùng với student_a@quiz.vn -> bị từ chối
     await expect(
@@ -884,6 +886,7 @@ describe('External Student Acceptance & Integration Audit Suite (EXT-ACCEPT-01 -
   it('EXT-ACCEPT-13: Hủy liên kết tài khoản chuyển về External Student; toàn bộ lịch sử giữ nguyên 100%', async () => {
     const ext = await studentsService.createExternalStudent('teacher-a', { fullName: 'Học Sinh Test Unlink' });
     await studentsService.linkAccount('teacher-a', ext.id, { emailOrAccountId: 'student_b@quiz.vn' });
+    await studentsService.acceptInvite('student-account-b', 'teacher-a', ext.id);
 
     const unlinked = await studentsService.unlinkAccount('teacher-a', ext.id);
     expect(unlinked.id).toBe(ext.id);

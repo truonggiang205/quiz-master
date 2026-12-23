@@ -107,6 +107,18 @@ export class NotificationsService {
     await this.notificationRepo.update({ recipientId, actionUrl }, { actionUrl: null as any, actionText: null as any });
   }
 
+  async hasPendingAction(actionUrl: string): Promise<boolean> {
+    return (await this.notificationRepo.countBy({ type: NotificationType.PERSONAL, actionUrl })) > 0;
+  }
+
+  /** Withdraws the link from everyone it was sent to. */
+  async cancelAction(actionUrl: string) {
+    await this.notificationRepo.update(
+      { type: NotificationType.PERSONAL, actionUrl },
+      { actionUrl: null as any, actionText: null as any },
+    );
+  }
+
   // --- Helpers to create notifications ---
 
   async broadcastGeneralNotification(title: string, message: string, targetRole: NotificationTargetRole) {

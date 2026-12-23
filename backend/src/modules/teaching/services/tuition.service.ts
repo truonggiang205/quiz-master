@@ -22,6 +22,7 @@ import {
   BulkPaymentDto,
 } from '../dto/tuition.dto.js';
 import { generateTuitionExcelReport } from '../utils/tuition-excel.util.js';
+import { vietnamMonth, vietnamToday } from '../../../common/utils/vietnam-date.util.js';
 import crypto from 'crypto';
 import sharp from 'sharp';
 
@@ -37,6 +38,9 @@ export interface TuitionRowSummary {
   month: string;
   lessonCount: number;
   totalHours: number;
+  /** Số buổi và học phí đã nằm trong tổng nhưng chưa tới ngày dạy */
+  upcomingLessonCount?: number;
+  upcomingAmount?: number;
   baseAmount: number;
   surcharge: number;
   discount: number;
@@ -186,7 +190,12 @@ export class TuitionService {
           remainingAmount: feeInfo.baseAmount,
           status: feeInfo.baseAmount === 0 ? 'PAID' : 'UNPAID',
         });
-        await this.tuitionRepo.save(tuitionItem);
+        try {
+          await this.tuitionRepo.save(tuitionItem);
+        } catch (err: any) {
+          // Hai request đọc cùng lúc cùng tạo một mục: unique index giữ lại đúng một bản ghi
+          if (err?.code !== 'ER_DUP_ENTRY') throw err;
+        }
       } else {
         if (Number(existing.baseAmount) !== Number(feeInfo.baseAmount)) {
           existing.baseAmount = feeInfo.baseAmount;
@@ -246,8 +255,10 @@ export class TuitionService {
     const adjustments = await adjRepo.find({
       where: { tuitionItemId: item.id },
     });
+    // Trong transaction phải đọc có khóa để thấy dữ liệu mới nhất, không phải snapshot cũ
     const payments = await payRepo.find({
       where: { tuitionItemId: item.id },
+      ...(manager ? { lock: { mode: 'pessimistic_write' as const } } : {}),
     });
 
     let surcharge = 0;
@@ -296,7 +307,7 @@ export class TuitionService {
       status?: TuitionStatus;
     },
   ): Promise<TuitionRowSummary[]> {
-    const currentMonth = query.month || new Date().toISOString().substring(0, 7);
+    const currentMonth = query.month || vietnamMonth();
 
     // Tự động đồng bộ với dữ liệu buổi học của tháng
     await this.syncTuitionData(teacherId, currentMonth);
@@ -343,6 +354,9 @@ export class TuitionService {
       });
     }
 
+    const today = vietnamToday();
+    const isUpcoming = (l: LessonEntity) => l.status === 'SCHEDULED' && l.date > today;
+
     return items.map((item) => {
       const studentParts = participants.filter(
         (p) =>
@@ -360,6 +374,13 @@ export class TuitionService {
           .toFixed(2),
       );
 
+      const upcomingParts = studentParts.filter((p) => isUpcoming(p.lesson));
+      let upcomingLessonCount = upcomingParts.length;
+      let upcomingAmount = upcomingParts.reduce(
+        (acc, p) => acc + Number(p.feeAmount ?? p.lesson.feePerLesson ?? 0),
+        0,
+      );
+
       // Fallback cho lớp 1-1 nếu không có record trong participants
       if (lessonCount === 0 && item.classId.startsWith('private-')) {
         const privateLessons = monthLessons.filter((l) => l.classId === item.classId);
@@ -373,6 +394,9 @@ export class TuitionService {
               .reduce((acc, cur) => acc + Number(cur.duration || 1), 0)
               .toFixed(2),
           );
+          const upcoming = privateLessons.filter(isUpcoming);
+          upcomingLessonCount = upcoming.length;
+          upcomingAmount = upcoming.reduce((acc, l) => acc + Number(l.feePerLesson || 0), 0);
         }
       }
 
@@ -388,6 +412,8 @@ export class TuitionService {
         month: item.month,
         lessonCount,
         totalHours,
+        upcomingLessonCount,
+        upcomingAmount,
         baseAmount: Number(item.baseAmount),
         surcharge: Number(item.surcharge),
         discount: Number(item.discount),
@@ -405,7 +431,7 @@ export class TuitionService {
     teacherId: string,
     endMonth: string,
   ): Promise<{ month: string; label: string; total: number; paid: number; unpaid: number }[]> {
-    const [currY, currM] = (endMonth || new Date().toISOString().substring(0, 7))
+    const [currY, currM] = (endMonth || vietnamMonth())
       .split('-')
       .map(Number);
     const months: { month: string; label: string; total: number; paid: number; unpaid: number }[] =
@@ -684,7 +710,7 @@ export class TuitionService {
             teacherId,
             studentId: tuition.studentId,
             amount: Number(tuition.remainingAmount),
-            paymentDate: new Date().toISOString().substring(0, 10),
+            paymentDate: vietnamToday(),
             paymentMethod: 'CASH',
             note: 'Xác nhận thanh toán đủ',
           });
@@ -723,42 +749,51 @@ export class TuitionService {
   ) {
     return await this.dataSource.transaction(async (manager) => {
       const payRepo = manager.getRepository(TuitionPaymentEntity);
-      const payment = await payRepo.findOne({
-        where: { id: paymentId },
-        relations: { tuitionItem: true },
+      const assertRefundable = (p: TuitionPaymentEntity | null): TuitionPaymentEntity => {
+        if (!p) {
+          throw new NotFoundException('Không tìm thấy giao dịch thanh toán');
+        }
+        if (p.teacherId !== teacherId) {
+          throw new ForbiddenException('Bạn không có quyền hoàn tiền cho giao dịch này');
+        }
+        // Ngăn chặn Double Refund
+        if (p.status === 'REFUNDED') {
+          throw new BadRequestException('Giao dịch này đã được hoàn tiền trước đó');
+        }
+        // Ngăn chặn Refund After Void
+        if (p.status === 'VOIDED') {
+          throw new BadRequestException('Giao dịch này đã bị hủy bỏ trước đó, không thể hoàn tiền');
+        }
+        if (refundAmount !== undefined) {
+          const paid = Math.round(Number(p.amount));
+          if (refundAmount <= 0) {
+            throw new BadRequestException('Số tiền hoàn phải lớn hơn 0');
+          }
+          if (refundAmount > paid) {
+            throw new BadRequestException(
+              `Số tiền hoàn (${refundAmount.toLocaleString('vi-VN')} đ) không được vượt quá số tiền đã thanh toán (${paid.toLocaleString('vi-VN')} đ)`,
+            );
+          }
+        }
+        return p;
+      };
+
+      const found = assertRefundable(await payRepo.findOne({ where: { id: paymentId } }));
+
+      // Khóa mục học phí trước rồi mới tới giao dịch (cùng thứ tự với các thao tác khác),
+      // sau đó kiểm tra lại vì một request hoàn tiền song song có thể vừa xong.
+      const tuition = await manager.findOne(TuitionItemEntity, {
+        where: { id: found.tuitionItemId },
+        lock: { mode: 'pessimistic_write' },
       });
-
-      if (!payment) {
-        throw new NotFoundException('Không tìm thấy giao dịch thanh toán');
+      if (!tuition) {
+        throw new NotFoundException('Không tìm thấy bản ghi học phí liên quan');
       }
-
-      if (payment.teacherId !== teacherId) {
-        throw new ForbiddenException('Bạn không có quyền hoàn tiền cho giao dịch này');
-      }
-
-      // Ngăn chặn Double Refund
-      if (payment.status === 'REFUNDED') {
-        throw new BadRequestException('Giao dịch này đã được hoàn tiền trước đó');
-      }
-
-      // Ngăn chặn Refund After Void
-      if (payment.status === 'VOIDED') {
-        throw new BadRequestException('Giao dịch này đã bị hủy bỏ trước đó, không thể hoàn tiền');
-      }
+      const payment = assertRefundable(
+        await payRepo.findOne({ where: { id: paymentId }, lock: { mode: 'pessimistic_write' } }),
+      );
 
       const originalAmount = Math.round(Number(payment.amount));
-
-      // Kiểm tra giá trị hoàn tiền nếu yêu cầu hoàn một phần
-      if (refundAmount !== undefined) {
-        if (refundAmount <= 0) {
-          throw new BadRequestException('Số tiền hoàn phải lớn hơn 0');
-        }
-        if (refundAmount > originalAmount) {
-          throw new BadRequestException(
-            `Số tiền hoàn (${refundAmount.toLocaleString('vi-VN')} đ) không được vượt quá số tiền đã thanh toán (${originalAmount.toLocaleString('vi-VN')} đ)`,
-          );
-        }
-      }
 
       const actualRefund = refundAmount !== undefined ? Math.round(refundAmount) : originalAmount;
 
@@ -783,21 +818,12 @@ export class TuitionService {
           teacherId,
           studentId: payment.studentId,
           amount: actualRefund,
-          paymentDate: new Date().toISOString().substring(0, 10),
+          paymentDate: vietnamToday(),
           paymentMethod: payment.paymentMethod,
           status: 'REFUNDED',
           note: `Hoàn một phần ${actualRefund.toLocaleString('vi-VN')} đ từ giao dịch ${payment.id}: ${reason || 'Không ghi chú'}`,
         });
         await payRepo.save(refundTx);
-      }
-
-      const tuition = await manager.findOne(TuitionItemEntity, {
-        where: { id: payment.tuitionItemId },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      if (!tuition) {
-        throw new NotFoundException('Không tìm thấy bản ghi học phí liên quan');
       }
 
       return await this.recalculateTuitionItem(tuition, manager);

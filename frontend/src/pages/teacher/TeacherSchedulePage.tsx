@@ -25,6 +25,7 @@ import {
   Layers,
   UserPlus,
 } from 'lucide-react';
+import { vietnamToday } from '../../utils/date.util';
 import { TeachingService } from '../../services/teaching.service';
 import { ClassroomService } from '../../services/classroom.service';
 import { StudentService } from '../../services/student.service';
@@ -221,7 +222,7 @@ export const TeacherSchedulePage: React.FC = () => {
   const [formData, setFormData] = useState({
     classId: '',
     title: '',
-    date: new Date().toISOString().substring(0, 10),
+    date: vietnamToday(),
     startTime: '18:00',
     endTime: '19:30',
     feePerLesson: 100000,
@@ -230,7 +231,7 @@ export const TeacherSchedulePage: React.FC = () => {
     notes: '',
     isRecurring: false,
     recurringDays: [1, 3, 5], // Mon, Wed, Fri
-    recurringEndDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().substring(0, 10),
+    recurringEndDate: vietnamToday(30),
     selectedStudentIds: [] as string[],
   });
   const [submitting, setSubmitting] = useState(false);
@@ -694,8 +695,8 @@ export const TeacherSchedulePage: React.FC = () => {
 
       setSelectedLesson(res);
       fetchLessons();
-    } catch (err) {
-      console.error('Failed to update attendance', err);
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Không thể cập nhật điểm danh');
     }
   };
 

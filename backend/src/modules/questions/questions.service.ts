@@ -12,8 +12,8 @@ import { UploadService } from '../upload/upload.service.js';
 import { QuizzesService } from '../quizzes/quizzes.service.js';
 import { gradeWithRubric } from '../grading/rubric/rubric-grader.js';
 import { DEFAULT_GRADING_CONFIG } from '../grading/grading.config.js';
-import * as mammoth from 'mammoth';
-import * as cheerio from 'cheerio';
+import { parseDocx } from '../upload/parsers/docx.parser.js';
+import { parseQuestions, type ParsedQuestion } from '../upload/parsers/question.parser.js';
 
 @Injectable()
 export class QuestionsService {
@@ -67,6 +67,19 @@ export class QuestionsService {
     const directlyAssigned = Boolean(quiz.assignedStudentIds?.includes(user.id!));
     if (!inClass && !directlyAssigned) throw new ForbiddenException('Bạn không được giao bài kiểm tra này');
     return quiz;
+  }
+
+  /** Câu trong đề: theo quyền trên đề. Câu trong ngân hàng: chỉ chủ sở hữu hoặc admin. */
+  private async assertQuestionWriteAccess(question: QuestionEntity, user: { id?: string; role?: string }) {
+    if (question.quizId) {
+      await this.assertQuizAccess(question.quizId, user, true);
+      return;
+    }
+    const isAdmin = user?.role?.toUpperCase() === 'ADMIN';
+    const isOwner = question.isBank && Boolean(user?.id) && question.teacherId === user.id;
+    if (!isAdmin && !isOwner) {
+      throw new ForbiddenException('Bạn không có quyền thao tác với câu hỏi này');
+    }
   }
 
   async getQuestionsByQuizId(quizId: string, user: { id?: string; role?: string }, isExamMode?: boolean) {
@@ -224,12 +237,12 @@ export class QuestionsService {
     if (!question) {
       throw new NotFoundException('Không tìm thấy câu hỏi để cập nhật');
     }
-    if (!question.quizId) throw new ForbiddenException('Không thể cập nhật câu hỏi không thuộc bài kiểm tra qua endpoint này');
-    await this.assertQuizAccess(question.quizId, user, true);
+    await this.assertQuestionWriteAccess(question, user);
     this.validateStatements(dto.type ?? question.type, dto.options ?? question.options);
 
-    const submissionsCount = await this.submissionRepo.count({ where: { quizId: question.quizId } });
-    const hasSubmissions = submissionsCount > 0;
+    const hasSubmissions = question.quizId
+      ? (await this.submissionRepo.count({ where: { quizId: question.quizId } })) > 0
+      : false;
 
     // Nếu bài thi đã có học sinh làm bài: giữ nguyên điểm của câu hỏi (score và points),
     // không ném lỗi BadRequestException để giáo viên vẫn có thể cập nhật nội dung,
@@ -274,7 +287,7 @@ export class QuestionsService {
 
     // Keep the rubric for future attempts only. Submitted attempts own an
     // immutable snapshot and must never be regraded by editing a live question.
-    if (saved.type === 'ESSAY' && saved.essayRubric) {
+    if (saved.quizId && saved.type === 'ESSAY' && saved.essayRubric) {
       await this.syncEssayRubricEntity(saved);
     }
 
@@ -550,8 +563,7 @@ export class QuestionsService {
     if (!question) {
       throw new NotFoundException('Không tìm thấy câu hỏi để xóa');
     }
-    if (!question.quizId) throw new ForbiddenException('Không thể xóa câu hỏi không thuộc bài kiểm tra qua endpoint này');
-    await this.assertQuizAccess(question.quizId, user, true);
+    await this.assertQuestionWriteAccess(question, user);
 
     if (question.quizId) {
       const submissionsCount = await this.submissionRepo.count({ where: { quizId: question.quizId } });
@@ -560,12 +572,12 @@ export class QuestionsService {
       }
     }
 
-    if (question.imageUrl) {
-      await this.uploadService.deleteFileByUrl(question.imageUrl);
-    }
-
     const quizId = question.quizId;
     await this.questionRepo.delete({ id });
+    // Câu trong đề và bản sao ở ngân hàng dùng chung một file ảnh: chỉ xóa file khi không còn câu nào dùng
+    if (question.imageUrl && (await this.questionRepo.countBy({ imageUrl: question.imageUrl })) === 0) {
+      await this.uploadService.deleteFileByUrl(question.imageUrl);
+    }
     if (quizId) {
       await this.syncQuizStats(quizId);
     }
@@ -688,74 +700,27 @@ export class QuestionsService {
       throw new BadRequestException('File không hợp lệ hoặc rỗng');
     }
 
+    let parsed: ParsedQuestion[];
     try {
-      const result = await mammoth.convertToHtml({ buffer: fileBuffer });
-      const html = result.value;
-      const $ = cheerio.load(html);
-
-      const questions: any[] = [];
-      let currentQuestion: any = null;
-
-      $('p').each((_, el) => {
-        const text = $(el).text().trim();
-
-        if (!text) return;
-
-        // Bắt đầu bằng Câu 1:, 1., Bài 1:
-        const isQuestionMatch = text.match(/^(Câu\s*\d+|Bài\s*\d+|\d+)\s*[:\.]\s*(.*)/i);
-        
-        if (isQuestionMatch) {
-          if (currentQuestion) {
-            questions.push(currentQuestion);
-          }
-          
-          currentQuestion = {
-            id: `q-docx-${Date.now()}-${questions.length}`,
-            content: isQuestionMatch[2].trim() || text,
-            type: 'SINGLE_CHOICE',
-            score: 2,
-            explanation: '',
-            options: [],
-          };
-        } else if (currentQuestion) {
-          // Bắt đầu bằng A., B., C., D. hoặc A), B), C), D)
-          const isOptionMatch = text.match(/^([A-Z])\s*[\.\)]\s*(.*)/i);
-          
-          if (isOptionMatch) {
-            // Kiểm tra thẻ <strong> hoặc <b>
-            const hasStrong = $(el).find('strong').length > 0 || $(el).find('b').length > 0;
-            
-            currentQuestion.options.push({
-              id: `opt-docx-${Date.now()}-${currentQuestion.options.length}`,
-              text: isOptionMatch[2].trim() || text,
-              isCorrect: hasStrong,
-            });
-          } else if (currentQuestion.options.length === 0) {
-            // Nội dung phụ của câu hỏi
-            currentQuestion.content += '\n' + text;
-          }
-        }
-      });
-
-      if (currentQuestion) {
-        questions.push(currentQuestion);
-      }
-
-      // Xử lý type MULTIPLE_CHOICE nếu có nhiều đáp án đúng
-      questions.forEach((q) => {
-        const correctCount = q.options.filter((opt: any) => opt.isCorrect).length;
-        if (correctCount > 1) {
-          q.type = 'MULTIPLE_CHOICE';
-        } else if (correctCount === 0 && q.options.length > 0) {
-          // Mặc định chọn A nếu không có đáp án in đậm
-          q.options[0].isCorrect = true;
-        }
-      });
-
-      return questions;
-    } catch (error) {
+      parsed = parseQuestions(await parseDocx(fileBuffer));
+    } catch {
       throw new BadRequestException('Lỗi phân tích file DOCX. Vui lòng đảm bảo file đúng định dạng.');
     }
+
+    // Không tự chọn đáp án khi file không đánh dấu: `warnings` cho biết câu nào cần giáo viên chọn
+    return parsed.map((q) => ({
+      id: `q-docx-${crypto.randomUUID()}`,
+      content: q.content,
+      type: q.options.filter((opt) => opt.isCorrect).length > 1 ? 'MULTIPLE_CHOICE' : 'SINGLE_CHOICE',
+      score: 2,
+      explanation: '',
+      options: q.options.map((opt) => ({
+        id: `opt-docx-${crypto.randomUUID()}`,
+        text: opt.text,
+        isCorrect: opt.isCorrect,
+      })),
+      warnings: q.warnings,
+    }));
   }
 
   private async syncQuizStats(quizId: string) {

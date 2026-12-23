@@ -41,6 +41,8 @@ import {
 } from './modules/teaching/entities/index.js';
 import { TeacherStudentEntity } from './modules/students/entities/teacher-student.entity.js';
 import { TeachingModule } from './modules/teaching/teaching.module.js';
+import { SystemSettingEntity } from './modules/system/system-setting.entity.js';
+import { SystemSettingsModule } from './modules/system/system-settings.module.js';
 import { LoggerMiddleware } from './common/middleware/logger.middleware.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
@@ -96,11 +98,13 @@ if (synchronizeRequested) {
         TuitionAdjustmentEntity,
         TuitionPaymentEntity,
         TeacherStudentEntity,
+        SystemSettingEntity,
       ],
       // Schema changes must always be deployed through explicit migrations.
       synchronize: false,
       logging: false,
     }),
+    SystemSettingsModule,
     AuthModule,
     UsersModule,
     QuizzesModule,

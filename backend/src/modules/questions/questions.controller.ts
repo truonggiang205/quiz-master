@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   Post,
@@ -70,20 +71,6 @@ export class QuestionsController {
     return createSuccessResponse(updated, 'Cập nhật câu hỏi thành công');
   }
 
-  @Patch('quizzes/:quizId/questions/:questionId')
-  @Patch('exams/:quizId/questions/:questionId')
-  @Roles('TEACHER', 'ADMIN')
-  @ApiOperation({ summary: 'Cập nhật 1 câu hỏi cụ thể trong bài kiểm tra (Teacher)' })
-  async updateQuestionInQuiz(
-    @Param('quizId') quizId: string,
-    @Param('questionId') questionId: string,
-    @Body() dto: UpdateQuestionDto,
-    @CurrentUser() user: any,
-  ) {
-    const updated = await this.questionsService.updateQuestionInQuiz(quizId, questionId, dto, user);
-    return createSuccessResponse(updated, 'Cập nhật câu hỏi thành công');
-  }
-
   @Post('quizzes/:quizId/questions/sync')
   @Roles('TEACHER', 'ADMIN')
   @ApiOperation({ summary: 'Đồng bộ câu hỏi theo diff trong 1 transaction duy nhất' })
@@ -108,6 +95,20 @@ export class QuestionsController {
     return createSuccessResponse(updated, 'Cập nhật hàng loạt thành công');
   }
 
+  // Phải đứng sau route `/bulk`, nếu không "bulk" bị hiểu là một questionId
+  @Patch(['quizzes/:quizId/questions/:questionId', 'exams/:quizId/questions/:questionId'])
+  @Roles('TEACHER', 'ADMIN')
+  @ApiOperation({ summary: 'Cập nhật 1 câu hỏi cụ thể trong bài kiểm tra (Teacher)' })
+  async updateQuestionInQuiz(
+    @Param('quizId') quizId: string,
+    @Param('questionId') questionId: string,
+    @Body() dto: UpdateQuestionDto,
+    @CurrentUser() user: any,
+  ) {
+    const updated = await this.questionsService.updateQuestionInQuiz(quizId, questionId, dto, user);
+    return createSuccessResponse(updated, 'Cập nhật câu hỏi thành công');
+  }
+
   @Delete('questions/:id')
   @Roles('TEACHER', 'ADMIN')
   @ApiOperation({ summary: 'Xóa câu hỏi (Teacher)' })
@@ -120,7 +121,10 @@ export class QuestionsController {
   @Roles('TEACHER', 'ADMIN')
   @ApiOperation({ summary: 'Trích xuất câu hỏi từ file DOCX' })
   @UseInterceptors(FileInterceptor('file'))
-  async parseDocx(@UploadedFile() file: Express.Multer.File) {
+  async parseDocx(@UploadedFile() file?: Express.Multer.File) {
+    if (!file?.buffer?.length) {
+      throw new BadRequestException('Vui lòng chọn file .docx');
+    }
     const questions = await this.questionsService.parseDocxQuestions(file.buffer);
     return createSuccessResponse(questions, 'Phân tích file thành công');
   }
@@ -145,8 +149,7 @@ export class QuestionsController {
     return createSuccessResponse(created, 'Lưu vào ngân hàng thành công');
   }
 
-  @Post('questions/bank/from-exam')
-  @Post('question-bank/from-exam')
+  @Post(['questions/bank/from-exam', 'question-bank/from-exam'])
   @ApiOperation({ summary: 'Sao chép câu hỏi từ bài kiểm tra vào ngân hàng câu hỏi' })
   @Roles('TEACHER', 'ADMIN')
   async saveToBankFromExam(

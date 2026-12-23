@@ -1,21 +1,39 @@
-import { Controller, Post, Get, Body, Headers, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Get,
+  Body,
+  UseGuards,
+  ForbiddenException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { ApiTags, ApiOperation, ApiResponse as SwaggerResponse } from '@nestjs/swagger';
 import { AuthService } from './auth.service.js';
 import { LoginDto, RegisterDto, VerifyOtpDto, ForgotPasswordDto, ResetPasswordDto } from './dto/login.dto.js';
+import { AdminSettingsService } from '../admin/admin-settings.service.js';
+import { AllowDuringMaintenance, MAINTENANCE_MESSAGE } from '../system/maintenance.guard.js';
 import { createSuccessResponse } from '../../common/dto/api-response.dto.js';
 
 @ApiTags('Auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly settingsService: AdminSettingsService,
+  ) {}
 
   @Post('login')
+  @AllowDuringMaintenance()
   @ApiOperation({ summary: 'Đăng nhập vào hệ thống (Teacher / Student)' })
   @SwaggerResponse({ status: 200, description: 'Đăng nhập thành công, trả về token và thông tin người dùng' })
   async login(@Body() loginDto: LoginDto) {
     const result = await this.authService.login(loginDto);
+    // Admin vẫn phải đăng nhập được để tắt chế độ bảo trì
+    if (result.user.role !== 'ADMIN' && (await this.settingsService.getSettings()).maintenanceMode) {
+      throw new ServiceUnavailableException(MAINTENANCE_MESSAGE);
+    }
     return createSuccessResponse(result, 'Đăng nhập thành công');
   }
 
@@ -23,6 +41,9 @@ export class AuthController {
   @ApiOperation({ summary: 'Đăng ký tài khoản mới và gửi OTP' })
   @SwaggerResponse({ status: 201, description: 'Đăng ký thành công, yêu cầu xác thực OTP' })
   async register(@Body() registerDto: RegisterDto) {
+    if (!(await this.settingsService.getSettings()).allowRegistration) {
+      throw new ForbiddenException('Hệ thống đang tạm ngừng nhận đăng ký tài khoản mới');
+    }
     const result = await this.authService.register(registerDto);
     return createSuccessResponse(result, 'Mã OTP đã được gửi đến email của bạn');
   }

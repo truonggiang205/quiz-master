@@ -24,6 +24,7 @@ import {
   CheckSquare,
 } from 'lucide-react';
 import html2canvas from 'html2canvas';
+import { vietnamMonth } from '../../utils/date.util';
 import { TeachingService } from '../../services/teaching.service';
 import { ClassroomService } from '../../services/classroom.service';
 import { Modal } from '../../components/common/Modal';
@@ -78,7 +79,7 @@ export const TeacherLearningLogsPage: React.FC = () => {
 
   // Month state (YYYY-MM)
   const [selectedMonth, setSelectedMonth] = useState<string>(
-    new Date().toISOString().substring(0, 7),
+    vietnamMonth(),
   );
 
   // Filters
@@ -1993,7 +1994,7 @@ export const TeacherLearningLogsPage: React.FC = () => {
                 {importFile ? importFile.name : 'Chọn file Excel (.xlsx)'}
               </span>
               <p className="text-[11px] text-slate-400 mt-1">
-                Cột: Email, Ngày học, Nội dung, BTVN, Ý thức, Nhận xét
+                Dùng file đã xuất từ hệ thống, hoặc file có cột: Email, Ngày học, Nội dung, BTVN, Ý thức, Nhận xét
               </p>
             </label>
           </div>

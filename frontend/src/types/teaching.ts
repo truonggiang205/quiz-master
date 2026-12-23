@@ -136,6 +136,8 @@ export interface TuitionRow {
   month: string;
   lessonCount: number;
   totalHours: number;
+  upcomingLessonCount?: number;
+  upcomingAmount?: number;
   baseAmount: number;
   surcharge: number;
   discount: number;

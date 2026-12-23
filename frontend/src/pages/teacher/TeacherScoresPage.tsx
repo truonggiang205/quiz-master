@@ -18,6 +18,7 @@ import {
   Layers,
   List,
 } from 'lucide-react';
+import { vietnamToday } from '../../utils/date.util';
 import { TeachingService } from '../../services/teaching.service';
 import { ClassroomService } from '../../services/classroom.service';
 import { Modal } from '../../components/common/Modal';
@@ -60,7 +61,7 @@ export const TeacherScoresPage: React.FC = () => {
     assessmentName: '',
     score: 8,
     maxScore: 10,
-    date: new Date().toISOString().substring(0, 10),
+    date: vietnamToday(),
     comment: '',
   });
 
@@ -134,7 +135,7 @@ export const TeacherScoresPage: React.FC = () => {
       assessmentName: '',
       score: 8,
       maxScore: 10,
-      date: new Date().toISOString().substring(0, 10),
+      date: vietnamToday(),
       comment: '',
     });
     setIsAddModalOpen(true);

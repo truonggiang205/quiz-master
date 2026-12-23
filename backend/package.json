@@ -24,6 +24,7 @@
     "migration:baseline": "node dist/migrations/create-baseline-schema.js",
     "migration:run": "node dist/migrations/external-student-legacy-backfill.js",
     "migration:quiz-attempts": "node dist/migrations/create-quiz-attempts.js",
+    "migration:system-settings": "node dist/migrations/create-system-settings.js",
     "audit:production": "node dist/scripts/audit-external-student-production.js"
   },
   "dependencies": {

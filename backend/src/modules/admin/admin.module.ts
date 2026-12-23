@@ -11,7 +11,6 @@ import { AdminAnalyticsService } from './admin-analytics.service.js';
 import { AdminContentController } from './admin-content.controller.js';
 import { AdminContentService } from './admin-content.service.js';
 import { AdminSettingsController } from './admin-settings.controller.js';
-import { AdminSettingsService } from './admin-settings.service.js';
 
 @Module({
   imports: [TypeOrmModule.forFeature([UserEntity, QuizEntity, SubmissionEntity, QuestionEntity])],
@@ -25,7 +24,6 @@ import { AdminSettingsService } from './admin-settings.service.js';
     AdminUsersService, 
     AdminAnalyticsService, 
     AdminContentService,
-    AdminSettingsService
   ],
 })
 export class AdminModule {}

@@ -52,7 +52,7 @@ test.describe('Phân hệ Phân quyền & Điều hướng bảo vệ (RBAC & Ro
   });
 
   test.describe('Phân quyền tầng API (Backend API Role Verification)', () => {
-    test('TC-RBAC-005: Gọi trực tiếp API Admin khi không có role ADMIN trả về 401 Unauthorized', async ({ request }) => {
+    test('TC-RBAC-005: Gọi trực tiếp API Admin khi không có role ADMIN bị từ chối (401 chưa đăng nhập, 403 sai vai trò)', async ({ request }) => {
       // 1. Gọi trực tiếp API Admin không có bất kỳ Header nào
       const noAuthRes = await request.get(`${TEST_CONFIG.API_URL}/admin/users`);
       expect(noAuthRes.status()).toBe(401);
@@ -62,9 +62,7 @@ test.describe('Phân hệ Phân quyền & Điều hướng bảo vệ (RBAC & Ro
       await apiHelper.login(process.env.E2E_TEACHER_EMAIL || 'teacher@quizmaster.com', 'Password@123');
 
       const teacherCallAdmin = await apiHelper.get('/admin/users');
-      // Backend checkAdmin() ném UnauthorizedException('Bạn không có quyền truy cập') khi x-user-role !== 'ADMIN'
-      expect(teacherCallAdmin.status).toBe(401);
-      expect(JSON.stringify(teacherCallAdmin.body)).toContain('không có quyền');
+      expect(teacherCallAdmin.status).toBe(403);
     });
   });
 });

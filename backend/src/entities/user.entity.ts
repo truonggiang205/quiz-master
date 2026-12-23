@@ -16,7 +16,8 @@ export class UserEntity {
   @Column({ type: 'varchar', length: 255, unique: true })
   email: string;
 
-  @Column({ type: 'varchar', length: 255, default: '123456' })
+  // Secrets are never selected by default. Code that needs them must ask by name.
+  @Column({ type: 'varchar', length: 255, default: '123456', select: false })
   password: string;
 
   @Column({ type: 'varchar', length: 20, default: 'STUDENT' })
@@ -43,10 +44,10 @@ export class UserEntity {
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
-  @Column({ type: 'varchar', length: 10, nullable: true })
+  @Column({ type: 'varchar', length: 10, nullable: true, select: false })
   otpCode: string | null;
 
-  @Column({ type: 'timestamp', nullable: true })
+  @Column({ type: 'timestamp', nullable: true, select: false })
   otpExpiresAt: Date | null;
 
   @ManyToMany(() => ClassEntity, (cls: IClassEntity) => cls.students)
@@ -74,4 +75,10 @@ export class UserEntity {
 
   @UpdateDateColumn()
   updatedAt: Date;
+
+  /** Last line of defence: a loaded secret still never reaches a JSON response. */
+  toJSON?(): Record<string, unknown> {
+    const { password: _password, otpCode: _otpCode, otpExpiresAt: _otpExpiresAt, ...safe } = this;
+    return safe;
+  }
 }

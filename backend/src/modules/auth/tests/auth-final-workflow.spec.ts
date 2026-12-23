@@ -21,6 +21,9 @@ describe('AUTH FINAL BUSINESS AUDIT — LOGIN / LOGOUT / SESSION CONSISTENCY (15
         if (opts.where?.id) {
           return userStore.find((u) => u.id === opts.where.id) || null;
         }
+        if (opts.where?.email) {
+          return userStore.find((u) => u.email.toLowerCase() === opts.where.email) || null;
+        }
         return null;
       }),
       findOneBy: vi.fn(async (opts: any) => {

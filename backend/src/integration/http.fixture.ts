@@ -12,7 +12,8 @@ export async function createHttpFixture() {
   Object.assign(process.env, { DB_HOST: process.env.E2E_DB_HOST, DB_PORT: process.env.E2E_DB_PORT, DB_USERNAME: process.env.E2E_DB_USERNAME, DB_PASSWORD: process.env.E2E_DB_PASSWORD, DB_DATABASE: process.env.E2E_DB_DATABASE, DB_SYNCHRONIZE: 'false', NODE_ENV: 'test', JWT_SECRET: 'integration-test-secret' });
   const { AppModule } = await import('../app.module.js');
   const app = await NestFactory.create(AppModule, { logger: false });
-  app.setGlobalPrefix('api');
+  const { configureHttpApp } = await import('../app.setup.js');
+  configureHttpApp(app);
   await app.listen(0, '127.0.0.1');
   const address = app.getHttpServer().address();
   const baseUrl = `http://127.0.0.1:${address.port}/api`;

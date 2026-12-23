@@ -53,7 +53,7 @@ export default defineConfig({
   /* Backend and frontend use the same explicit local-test ports as API helpers. */
   webServer: [
     {
-      command: `sh -c 'DB_HOST="$E2E_DB_HOST" DB_PORT="$E2E_DB_PORT" DB_USERNAME="$E2E_DB_USERNAME" DB_PASSWORD="$E2E_DB_PASSWORD" DB_DATABASE="$E2E_DB_DATABASE" DB_SYNCHRONIZE=false NODE_ENV=test PORT=${backendPort} npm --prefix backend run start'`,
+      command: `sh -c 'DB_HOST="$E2E_DB_HOST" DB_PORT="$E2E_DB_PORT" DB_USERNAME="$E2E_DB_USERNAME" DB_PASSWORD="$E2E_DB_PASSWORD" DB_DATABASE="$E2E_DB_DATABASE" DB_SYNCHRONIZE=false NODE_ENV=test ALLOW_DEV_OTP=true AUTH_RATE_LIMIT_PER_ACCOUNT=10000 PORT=${backendPort} npm --prefix backend run start'`,
       url: `http://localhost:${backendPort}/api/health`,
       reuseExistingServer: true,
       timeout: 120 * 1000,

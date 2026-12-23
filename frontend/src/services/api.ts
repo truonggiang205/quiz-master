@@ -18,21 +18,10 @@ export const apiClient = axios.create({
 apiClient.interceptors.request.use((config) => {
   try {
     const token = localStorage.getItem('quizmaster_auth_token');
-    const userRaw = localStorage.getItem('quizmaster_auth_user');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     } else {
       delete config.headers.Authorization;
-    }
-    if (userRaw) {
-      const user = JSON.parse(userRaw);
-      if (user?.role) {
-        config.headers['x-user-role'] = user.role;
-      } else {
-        delete config.headers['x-user-role'];
-      }
-    } else {
-      delete config.headers['x-user-role'];
     }
   } catch (err) {
     // Ignore storage parse error
@@ -43,7 +32,9 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
+    // A 401 can also mean a wrong password. Only this code says the session itself
+    // is over, so nothing else may sign the user out and discard their work.
+    if (error.response?.status === 401 && error.response.data?.error === 'SESSION_INVALID') {
       localStorage.removeItem('quizmaster_auth_token');
       localStorage.removeItem('quizmaster_auth_user');
       try {

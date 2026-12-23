@@ -20,7 +20,7 @@ async function createQuiz(students: string[], overrides: Record<string, unknown>
   });
   quizIds.push(quiz.id);
   const created = Array.from({ length: questionCount }, (_, index) => ({
-    content: `Câu ${index + 1}`, type: 'SINGLE_CHOICE', points: 1000 / questionCount, order: index + 1,
+    content: `Câu ${index + 1}`, type: 'SINGLE_CHOICE', score: 2, points: 1000 / questionCount, order: index + 1,
     options: ['đúng', 'sai 1', 'sai 2', 'sai 3'].map((text, i) => ({ text, isCorrect: i === 0 })),
   }));
   await post(`/quizzes/${quiz.id}/questions/sync`, teacherToken, { created });

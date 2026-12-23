@@ -40,7 +40,7 @@ class CriterionDto {
   requireAll?: boolean;
 }
 
-class RubricDto {
+export class RubricDto {
   @ApiProperty()
   @IsString()
   questionId: string;

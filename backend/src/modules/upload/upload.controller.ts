@@ -1,6 +1,7 @@
 import { Controller, Post, UseInterceptors, UploadedFile, BadRequestException, UseGuards, Body } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
+import { UploadBase64Dto, UploadFolderDto } from './dto/upload-base64.dto.js';
 import { UploadService } from './upload.service.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { createSuccessResponse } from '../../common/dto/api-response.dto.js';
@@ -27,12 +28,12 @@ export class UploadController {
       },
     }),
   )
-  async uploadFile(@UploadedFile() file: Express.Multer.File, @Body('folder') folder?: string) {
+  async uploadFile(@UploadedFile() file: Express.Multer.File, @Body() dto?: UploadFolderDto) {
     if (!file) {
       throw new BadRequestException('No file uploaded');
     }
     
-    const result = await this.uploadService.uploadFile(file, folder || 'quiz-master/khac');
+    const result = await this.uploadService.uploadFile(file, dto?.folder || 'quiz-master/khac');
     console.log(`[Upload] Tải ảnh lên thành công: ${result.secure_url || result.url}`);
     
     return createSuccessResponse({
@@ -41,11 +42,7 @@ export class UploadController {
   }
 
   @Post('base64')
-  async uploadBase64Controller(@Body() body: { image: string, folder?: string }) {
-    if (!body || !body.image) {
-      throw new BadRequestException('No image provided');
-    }
-    
+  async uploadBase64Controller(@Body() body: UploadBase64Dto) {
     const result = await this.uploadService.uploadBase64(body.image, body.folder || 'quiz-master/khac');
     console.log(`[Upload] Tải ảnh lên thành công (base64): ${result.secure_url || result.url}`);
     

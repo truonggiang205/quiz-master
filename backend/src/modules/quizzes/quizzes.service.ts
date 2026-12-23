@@ -90,13 +90,17 @@ export class QuizzesService {
     return quizzes;
   }
 
-  async getQuizById(id: string, userRole?: string) {
+  /** Pass `userId` for a request made by a user; internal callers check access themselves. */
+  async getQuizById(id: string, userRole?: string, userId?: string) {
     const quiz = await this.quizRepo.findOneBy({ id });
     if (!quiz) {
       throw new NotFoundException('Không tìm thấy bài kiểm tra');
     }
+    if (userId && userRole === 'TEACHER' && quiz.teacherId !== userId) {
+      throw new ForbiddenException('Bạn không có quyền xem bài kiểm tra này');
+    }
     // Business rule: Student cannot see unpublished quiz unless role is TEACHER
-    if (userRole !== 'TEACHER' && quiz.status !== 'PUBLISHED') {
+    if (userRole !== 'TEACHER' && userRole !== 'ADMIN' && quiz.status !== 'PUBLISHED') {
       throw new BadRequestException('Bài kiểm tra này chưa được xuất bản hoặc đã đóng');
     }
     return quiz;

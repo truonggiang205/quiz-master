@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, UnauthorizedException, ForbiddenException, Optional } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
 import { ClassEntity } from '../../entities/class.entity.js';
@@ -51,6 +51,19 @@ export interface ImportStudentResult {
   errors: ImportStudentError[];
 }
 
+/** What a student may see of the teacher. */
+function toPublicTeacher(teacher?: UserEntity | null) {
+  if (!teacher) return undefined;
+  const { id, name, email, avatar, school, role } = teacher;
+  return { id, name, email, avatar, school, role };
+}
+
+/** What a student may see of a classmate: no email, phone or date of birth. */
+function toClassmate(student: UserEntity) {
+  const { id, name, avatar } = student;
+  return { id, name, avatar };
+}
+
 /** Raw scores depend on the quiz total, so averages use the percentage. */
 const toTenPointScale = (submission: SubmissionEntity) => (Number(submission.percentage) || 0) / 10;
 
@@ -83,7 +96,11 @@ export class ClassroomsService {
   }
 
   // Helper tính toán thống kê thực tế cho lớp học
-  private async calculateClassStats(classId: string, students: ClassroomMember[]): Promise<ClassroomStats> {
+  private async calculateClassStats(
+    classId: string,
+    students: ClassroomMember[],
+    teacherId?: string,
+  ): Promise<ClassroomStats> {
     const totalStudents = students.length;
     const activeStudents = students.filter((s: ClassroomMember) => s.isActive !== false).length;
     const inactiveStudents = students.filter((s: ClassroomMember) => s.isActive === false).length;
@@ -144,6 +161,10 @@ export class ClassroomsService {
         });
       }
     }
+
+    // A student can have several teachers. A 1-1 class must not show one teacher
+    // the quizzes and scores that belong to another.
+    if (teacherId) quizzes = quizzes.filter((q) => q.teacherId === teacherId);
 
     const quizCount = quizzes.length;
 
@@ -264,7 +285,7 @@ export class ClassroomsService {
   async createClass(teacherId: string, dto: CreateClassDto) {
     const teacher = await this.userRepo.findOneBy({ id: teacherId });
     if (!teacher || teacher.role !== 'TEACHER') {
-      throw new UnauthorizedException('Chỉ giáo viên mới được tạo lớp học');
+      throw new ForbiddenException('Chỉ giáo viên mới được tạo lớp học');
     }
 
     let inviteCode = this.generateInviteCode(dto.subject);
@@ -292,7 +313,7 @@ export class ClassroomsService {
     });
 
     if (!student || student.role !== 'STUDENT') {
-      throw new UnauthorizedException('Chỉ học sinh mới được tham gia lớp học');
+      throw new ForbiddenException('Chỉ học sinh mới được tham gia lớp học');
     }
 
     const classToJoin = await this.classRepo.findOne({
@@ -300,7 +321,8 @@ export class ClassroomsService {
       relations: { students: true },
     });
 
-    if (!classToJoin) {
+    // A 1-1 class belongs to one student. Its code must not let anyone else in.
+    if (!classToJoin || classToJoin.isPrivate) {
       throw new NotFoundException('Mã lớp học không hợp lệ');
     }
 
@@ -428,7 +450,7 @@ export class ClassroomsService {
         const stats = await this.calculateClassStats(classId, [{
           id: student.id,
           isActive: student.isActive,
-        } as any]);
+        } as any], teacherId);
 
         return {
           ...resolvedClass,
@@ -470,6 +492,8 @@ export class ClassroomsService {
       if (isLegacyPrivate) legacyPrivateTeacherIds.add(c.teacherId || c.teacher!.id);
       return {
         ...c,
+        teacher: toPublicTeacher(c.teacher as UserEntity),
+        students: (c.students || []).map((s) => toClassmate(s as UserEntity)),
         isPrivate: Boolean(c.isPrivate || isLegacyPrivate),
       };
     });
@@ -483,7 +507,7 @@ export class ClassroomsService {
       description: 'Lớp học riêng 1 kèm 1',
       inviteCode: '',
       teacherId: t.id,
-      teacher: t,
+      teacher: toPublicTeacher(t as UserEntity),
       createdAt: student.createdAt,
       updatedAt: student.updatedAt,
       isPrivate: true,
@@ -568,10 +592,11 @@ export class ClassroomsService {
           : (enrolledStudent || null);
 
         const studentsList = resolvedStudent ? [resolvedStudent] : [];
-        const stats = await this.calculateClassStats(classDetails.id, studentsList as any);
+        const stats = await this.calculateClassStats(classDetails.id, studentsList as any, classDetails.teacherId);
 
         return {
           ...classDetails,
+          teacher: toPublicTeacher(classDetails.teacher as UserEntity),
           students: studentsList as any,
           stats,
         };
@@ -580,6 +605,10 @@ export class ClassroomsService {
       const stats = await this.calculateClassStats(classId, classDetails.students || []);
       return {
         ...classDetails,
+        teacher: toPublicTeacher(classDetails.teacher as UserEntity),
+        students: (isTeacher
+          ? classDetails.students || []
+          : (classDetails.students || []).map((s) => toClassmate(s as UserEntity))) as any[],
         stats,
       };
     }
@@ -615,7 +644,7 @@ export class ClassroomsService {
           updatedAt: profile.updatedAt,
         };
 
-        const stats = await this.calculateClassStats(classId, [resolvedStudent as any]);
+        const stats = await this.calculateClassStats(classId, [resolvedStudent as any], userId);
 
         return {
           id: classId,
@@ -624,7 +653,7 @@ export class ClassroomsService {
           description: 'Lớp học riêng 1 kèm 1',
           inviteCode: '',
           teacherId: userId,
-          teacher: teacher || undefined,
+          teacher: toPublicTeacher(teacher),
           isPrivate: true,
           students: [resolvedStudent] as any,
           createdAt: profile.createdAt,
@@ -651,7 +680,7 @@ export class ClassroomsService {
           description: 'Lớp học riêng 1 kèm 1',
           inviteCode: '',
           teacherId: teacherUser.id,
-          teacher: teacherUser,
+          teacher: toPublicTeacher(teacherUser as UserEntity),
           isPrivate: true,
           students: [studentUser],
           createdAt: studentUser.createdAt,
@@ -685,6 +714,9 @@ export class ClassroomsService {
 
   async getClassStudents(classId: string, userId: string, search?: string, status?: string) {
     const classDetails = await this.getClassDetails(classId, userId);
+    if (classDetails.teacherId !== userId) {
+      throw new ForbiddenException('Chỉ giáo viên của lớp mới được xem danh sách này');
+    }
     let list: any[] = classDetails.students || [];
 
     if (status === 'active') {
@@ -718,6 +750,9 @@ export class ClassroomsService {
       studentSubmissions = await this.submissionRepo.find({
         where: { studentId: In(studentIds) },
       });
+      const ownQuizzes = await this.quizRepo.find({ where: { teacherId: userId }, select: { id: true } });
+      const ownQuizIds = new Set(ownQuizzes.map((q) => q.id));
+      studentSubmissions = studentSubmissions.filter((sub) => ownQuizIds.has(sub.quizId));
     }
 
     return list.map((s, index) => {

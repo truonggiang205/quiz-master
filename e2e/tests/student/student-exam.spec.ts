@@ -28,6 +28,7 @@ test.describe('Student Module — Examination & Question Interaction', () => {
       durationMinutes: 30,
       totalPoints: 1000,
       totalAttempts: 5,
+      shuffleQuestions: false,
       assignedStudentIds: [studentId],
     });
     examQuizId = quizRes.body?.data?.id;

@@ -32,6 +32,7 @@ test.describe('Student Module — Submission & Score Calculation', () => {
       durationMinutes: 15,
       totalPoints: 1000,
       totalAttempts: 1,
+      shuffleQuestions: false,
       assignedStudentIds: [studentId],
     });
     subQuizId = quizRes.body?.data?.id;

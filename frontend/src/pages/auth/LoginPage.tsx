@@ -48,7 +48,7 @@ export const LoginPage: React.FC = () => {
         if (res.devOtp) {
           addToast({ type: 'warning', title: 'Môi trường thử nghiệm Render', message: `Mã OTP của bạn là: ${res.devOtp}`, duration: 0 });
         } else {
-          addToast({ type: 'success', title: 'Mã OTP đã được gửi đến email của bạn' });
+          addToast({ type: 'success', title: 'Nếu email này đã đăng ký, mã OTP sẽ được gửi đến hộp thư của bạn' });
         }
       } else if (step === 'RESET_PASSWORD') {
         await AuthService.resetPassword(email, otp, newPassword);

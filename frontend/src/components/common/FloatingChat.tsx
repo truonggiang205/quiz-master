@@ -3,7 +3,7 @@ import { MessageCircle, X, Search, Send, User, Mail, Bell, ChevronLeft } from 'l
 import io, { Socket } from 'socket.io-client';
 import { useAuthStore } from '../../stores/auth.store';
 import { useUiStore } from '../../stores/ui.store';
-import { chatService, Conversation, Message, ChatUser } from '../../services/chat.service';
+import { chatService, Conversation, Message, ChatUser, MESSAGE_PAGE_SIZE } from '../../services/chat.service';
 import { UserAvatar } from './UserAvatar';
 import { getBackendOrigin } from '../../config/api-url';
 
@@ -15,6 +15,8 @@ export const FloatingChat: React.FC = () => {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConv, setActiveConv] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [newMessage, setNewMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<ChatUser[]>([]);
@@ -148,10 +150,28 @@ export const FloatingChat: React.FC = () => {
     try {
       const data = await chatService.getMessages(convId);
       setMessages(data);
+      setHasOlderMessages(data.length === MESSAGE_PAGE_SIZE);
       // clear unread count locally
       setConversations(prev => prev.map(c => c.id === convId ? { ...c, unreadCount: 0 } : c));
     } catch (e) {
       console.error(e);
+    }
+  };
+
+  const loadOlderMessages = async () => {
+    const convId = activeConv?.id;
+    if (!convId || messages.length === 0 || isLoadingOlder) return;
+    setIsLoadingOlder(true);
+    try {
+      const older = await chatService.getMessages(convId, messages[0].id);
+      if (activeConvRef.current?.id === convId) {
+        setMessages(prev => [...older, ...prev]);
+        setHasOlderMessages(older.length === MESSAGE_PAGE_SIZE);
+      }
+    } catch {
+      addToast({ type: 'error', title: 'Không tải được tin nhắn cũ hơn' });
+    } finally {
+      setIsLoadingOlder(false);
     }
   };
 
@@ -161,9 +181,11 @@ export const FloatingChat: React.FC = () => {
     }, 100);
   };
 
+  // Follow new messages, but stay in place when older ones are added on top
+  const lastMessageId = messages[messages.length - 1]?.id;
   useEffect(() => {
     scrollToBottom();
-  }, [messages, typingUsers]);
+  }, [lastMessageId, typingUsers]);
 
   useEffect(() => {
     if (isOpen && activeConv && activeConv.id !== 'temp' && messages.length > 0) {
@@ -219,6 +241,7 @@ export const FloatingChat: React.FC = () => {
         otherUser: targetUser,
       });
       setMessages([]);
+      setHasOlderMessages(false);
     }
     setActiveTab('CHAT');
     setSearchQuery('');
@@ -383,6 +406,15 @@ export const FloatingChat: React.FC = () => {
           {activeTab === 'CHAT' && (
             <div className="flex-1 flex flex-col bg-slate-50 overflow-hidden">
               <div className="flex-1 overflow-y-auto p-4 custom-scrollbar space-y-3">
+                {hasOlderMessages && (
+                  <button
+                    onClick={loadOlderMessages}
+                    disabled={isLoadingOlder}
+                    className="block mx-auto px-3 py-1.5 text-xs font-semibold text-sky-600 hover:bg-sky-50 rounded-full transition-colors disabled:opacity-50"
+                  >
+                    {isLoadingOlder ? 'Đang tải...' : 'Xem tin nhắn cũ hơn'}
+                  </button>
+                )}
                 {messages.map((m, idx) => {
                   const isMe = m.senderId === user.id;
                   const isLastMessage = idx === messages.length - 1;

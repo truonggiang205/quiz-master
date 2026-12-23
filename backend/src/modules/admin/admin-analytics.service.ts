@@ -1,9 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { And, LessThan, MoreThanOrEqual, Repository } from 'typeorm';
 import { UserEntity } from '../../entities/user.entity.js';
 import { QuizEntity } from '../../entities/quiz.entity.js';
 import { SubmissionEntity } from '../../entities/submission.entity.js';
+import { vietnamToday } from '../../common/utils/vietnam-date.util.js';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class AdminAnalyticsService {
@@ -23,25 +26,20 @@ export class AdminAnalyticsService {
     const totalSubmissions = await this.submissionRepo.count();
 
     // Average on the 10-point scale; raw scores depend on each quiz's own total
-    const submissions = await this.submissionRepo.find({ select: { percentage: true, createdAt: true } });
-    const averageScore = submissions.length > 0 
-      ? submissions.reduce((acc, curr) => acc + Number(curr.percentage), 0) / submissions.length / 10
-      : 0;
+    const averageScore = ((await this.submissionRepo.average('percentage')) ?? 0) / 10;
 
-    // Calculate submissions per day for the last 7 days for trend chart
-    const trend = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const dateStr = d.toISOString().split('T')[0];
-      
-      const count = submissions.filter(s => {
-        const sDate = new Date(s.createdAt);
-        return sDate.toISOString().split('T')[0] === dateStr;
-      }).length;
-
-      trend.push({ name: dateStr, submissions: count });
-    }
+    // Submissions per day (Vietnam time) for the last 7 days
+    const now = Date.now();
+    const trend = await Promise.all(
+      [6, 5, 4, 3, 2, 1, 0].map(async (daysAgo) => {
+        const day = vietnamToday(new Date(now - daysAgo * DAY_MS));
+        const start = new Date(`${day}T00:00:00+07:00`);
+        const submissions = await this.submissionRepo.countBy({
+          createdAt: And(MoreThanOrEqual(start), LessThan(new Date(start.getTime() + DAY_MS))),
+        });
+        return { name: day, submissions };
+      }),
+    );
 
     return {
       stats: {

@@ -67,6 +67,8 @@ export function parseQuestions(lines: ParsedLine[]): ParsedQuestion[] {
   let currentQuestion: ParsedQuestion | null = null;
   let currentOption: ParsedOption | null = null;
   let isSkippingSectionMetadata = false;
+  // Câu có đáp án ghi rõ bằng chữ ("Đáp án: B", "1: B"), ưu tiên hơn định dạng in đậm/tô màu
+  const explicitlyAnswered = new Set<ParsedQuestion>();
 
   function flush() {
     if (!currentQuestion) return;
@@ -123,6 +125,7 @@ export function parseQuestions(lines: ParsedLine[]): ParsedQuestion[] {
 
       if (targetQ) {
         targetQ.correctAnswer = ans;
+        explicitlyAnswered.add(targetQ);
       }
       continue;
     }
@@ -131,6 +134,7 @@ export function parseQuestions(lines: ParsedLine[]): ParsedQuestion[] {
     const ansMatch = ANSWER_REGEX.exec(text);
     if (ansMatch && currentQuestion) {
       currentQuestion.correctAnswer = ansMatch[2].toUpperCase();
+      explicitlyAnswered.add(currentQuestion);
       currentOption = null;
       continue;
     }
@@ -191,5 +195,17 @@ export function parseQuestions(lines: ParsedLine[]): ParsedQuestion[] {
   }
 
   flush();
+
+  for (const question of questions) {
+    if (
+      explicitlyAnswered.has(question) &&
+      question.options.some((opt) => opt.label === question.correctAnswer)
+    ) {
+      for (const opt of question.options) opt.isCorrect = opt.label === question.correctAnswer;
+    }
+    if (question.options.length > 0 && !question.options.some((opt) => opt.isCorrect)) {
+      question.warnings.push('Chưa xác định được đáp án đúng');
+    }
+  }
   return questions;
 }

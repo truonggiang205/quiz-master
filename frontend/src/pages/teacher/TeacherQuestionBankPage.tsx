@@ -98,6 +98,7 @@ export const TeacherQuestionBankPage: React.FC = () => {
       }
 
       let importedCount = 0;
+      let unansweredCount = 0;
       for (const q of parsedQs) {
         const opts = (q.options || []).map((o: any, oIdx: number) => ({
           id: `opt-import-${Date.now()}-${oIdx}`,
@@ -106,6 +107,7 @@ export const TeacherQuestionBankPage: React.FC = () => {
         }));
         
         const correctCount = opts.filter((o: any) => o.isCorrect).length;
+        if (correctCount === 0) unansweredCount++;
         
         const newQ = {
           content: q.content,
@@ -121,6 +123,13 @@ export const TeacherQuestionBankPage: React.FC = () => {
       }
 
       addToast({ type: 'success', title: `Đã nhập và lưu ${importedCount} câu hỏi vào ngân hàng` });
+      if (unansweredCount > 0) {
+        addToast({
+          type: 'warning',
+          title: `${unansweredCount} câu chưa có đáp án đúng`,
+          message: 'File không đánh dấu đáp án cho các câu này. Hãy chọn đáp án khi đưa vào đề.',
+        });
+      }
       fetchBank();
     } catch (err: any) {
       addToast({

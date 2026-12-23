@@ -5,13 +5,15 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, In } from 'typeorm';
 import { ScoreRecordEntity, AssessmentType } from '../entities/score-record.entity.js';
 import { ClassEntity } from '../../../entities/class.entity.js';
 import { UserEntity } from '../../../entities/user.entity.js';
 import { TeacherStudentEntity } from '../../students/entities/teacher-student.entity.js';
 import { LessonEntity } from '../entities/lesson.entity.js';
 import { CreateScoreDto, UpdateScoreDto } from '../dto/score.dto.js';
+import { findStudentProfile, resolveStudentProfile } from '../utils/student-profile.util.js';
+import { parseExcelDate } from '../utils/excel-cell.util.js';
 import * as xlsx from 'xlsx';
 import crypto from 'crypto';
 
@@ -30,6 +32,14 @@ export interface ScoreMatrixResponse {
   assessments: { key: string; name: string; type: AssessmentType }[];
   students: ScoreMatrixStudent[];
   classAverage: number;
+}
+
+/** Một học sinh của lớp, gom id tài khoản và id hồ sơ (điểm được lưu theo id hồ sơ). */
+interface RosterStudent {
+  userId: string | null;
+  profileIds: string[];
+  name: string;
+  email: string;
 }
 
 @Injectable()
@@ -84,7 +94,8 @@ export class ScoresService {
     }
 
     if (query.studentId) {
-      qb.andWhere('score.studentId = :studentId', { studentId: query.studentId });
+      const profile = await findStudentProfile(this.teacherStudentRepo, teacherId, query.studentId);
+      qb.andWhere('score.studentId = :studentId', { studentId: profile?.id ?? query.studentId });
     }
 
     if (query.lessonId) {
@@ -106,7 +117,43 @@ export class ScoresService {
 
     qb.orderBy('score.date', 'DESC').addOrderBy('score.createdAt', 'DESC');
 
-    return await qb.getMany();
+    // `name` là getter của entity nên không có trong JSON trả về, phải gán tường minh
+    return (await qb.getMany()).map((score) => ({
+      ...score,
+      student: score.student ? { ...score.student, name: score.student.fullName } : null,
+    }));
+  }
+
+  /** Danh sách học sinh của lớp, gồm cả học sinh thủ công (không có tài khoản) ở lớp 1-1. */
+  private async getClassRoster(teacherId: string, classEntity: ClassEntity): Promise<RosterStudent[]> {
+    const users = classEntity.students || [];
+    const profiles =
+      this.teacherStudentRepo && users.length > 0
+        ? await this.teacherStudentRepo.find({
+            where: { teacherId, studentAccountId: In(users.map((u) => u.id)) },
+          })
+        : [];
+
+    const roster: RosterStudent[] = users.map((u) => ({
+      userId: u.id,
+      profileIds: profiles.filter((p) => p.studentAccountId === u.id).map((p) => p.id),
+      name: u.name,
+      email: u.email,
+    }));
+
+    if (classEntity.id.startsWith('private-')) {
+      const rawStudentId = classEntity.id.replace('private-', '');
+      const profile = await findStudentProfile(this.teacherStudentRepo, teacherId, rawStudentId);
+      if (profile && !roster.some((r) => r.profileIds.includes(profile.id))) {
+        roster.push({
+          userId: profile.studentAccountId,
+          profileIds: [profile.id],
+          name: profile.fullName,
+          email: profile.email || profile.studentAccount?.email || '',
+        });
+      }
+    }
+    return roster;
   }
 
   async getScoreById(teacherId: string, id: string) {
@@ -195,20 +242,20 @@ export class ScoresService {
       throw new ForbiddenException('Bạn không có quyền nhập điểm cho lớp học này');
     }
 
-    // Validate student is enrolled in class (supports both TeacherStudent and UserEntity)
-    let isStudentInClass = classEntity.students.some((s) => s.id === dto.studentId);
-    if (!isStudentInClass && classEntity.id.startsWith('private-')) {
-      isStudentInClass = classEntity.id === `private-${dto.studentId}`;
-    }
-    if (!isStudentInClass && this.teacherStudentRepo) {
-      const ts = await this.teacherStudentRepo.findOne({
-        where: [{ id: dto.studentId, teacherId }, { studentAccountId: dto.studentId, teacherId }],
-      });
-      if (ts) isStudentInClass = true;
-    }
+    // Điểm có FK tới teacher_student_profiles, nên nhận cả id tài khoản lẫn id hồ sơ rồi quy về id hồ sơ
+    const roster = await this.getClassRoster(teacherId, classEntity);
+    const isStudentInClass = roster.some(
+      (r) => r.userId === dto.studentId || r.profileIds.includes(dto.studentId),
+    );
     if (!isStudentInClass) {
       throw new BadRequestException('Học sinh này không thuộc lớp học được chọn');
     }
+    const profile = await resolveStudentProfile(
+      { teacherStudentRepo: this.teacherStudentRepo, userRepo: this.userRepo },
+      teacherId,
+      dto.studentId,
+      classEntity,
+    );
 
     // If lessonId is provided, validate lesson belongs to teacher and class
     let lesson: LessonEntity | null = null;
@@ -226,7 +273,7 @@ export class ScoresService {
       id: `scr-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
       teacherId,
       classId: dto.classId,
-      studentId: dto.studentId,
+      studentId: profile.id,
       lessonId: lesson ? lesson.id : null,
       assessmentType: dto.assessmentType,
       assessmentName: dto.assessmentName,
@@ -274,7 +321,8 @@ export class ScoresService {
     }
 
     const scores = await this.scoreRepo.find({
-      where: { classId },
+      where: { classId, teacherId },
+      relations: { student: true },
       order: { date: 'ASC', createdAt: 'ASC' },
     });
 
@@ -292,13 +340,26 @@ export class ScoresService {
     }
     const assessments = Array.from(assessmentMap.values());
 
+    const roster = await this.getClassRoster(teacherId, classEntity);
+    // Học sinh đã rời lớp vẫn còn điểm: giữ lại trong bảng thay vì làm mất điểm
+    for (const sc of scores) {
+      if (!roster.some((r) => r.profileIds.includes(sc.studentId))) {
+        roster.push({
+          userId: sc.student?.studentAccountId ?? null,
+          profileIds: [sc.studentId],
+          name: sc.student?.fullName || '',
+          email: sc.student?.email || '',
+        });
+      }
+    }
+
     // Build matrix for each student
     const studentRows: ScoreMatrixStudent[] = [];
     let totalScoreAll = 0;
     let totalAssessmentsAll = 0;
 
-    for (const student of classEntity.students) {
-      const studentScores = scores.filter((sc) => sc.studentId === student.id);
+    for (const student of roster) {
+      const studentScores = scores.filter((sc) => student.profileIds.includes(sc.studentId));
       const scoreObj: Record<string, { id: string; score: number; maxScore: number; date: string }> = {};
 
       let studentNormalizedSum = 0;
@@ -323,7 +384,7 @@ export class ScoresService {
       }
 
       studentRows.push({
-        studentId: student.id,
+        studentId: student.profileIds[0] ?? student.userId ?? '',
         studentName: student.name,
         studentEmail: student.email,
         scores: scoreObj,
@@ -418,6 +479,7 @@ export class ScoresService {
       throw new BadRequestException('Sheet đầu tiên của file Excel trống');
     }
 
+    const roster = await this.getClassRoster(teacherId, classEntity);
     let successCount = 0;
     const errors: string[] = [];
 
@@ -431,12 +493,12 @@ export class ScoresService {
       ).trim();
       const scoreStr = row['Điểm đạt được'] ?? row['Điểm'] ?? row['Score'];
       const maxScoreStr = row['Thang điểm'] ?? row['MaxScore'] ?? 10;
-      const date = String(row['Ngày chấm'] || row['Ngày'] || row['Date'] || '').trim();
+      const date = parseExcelDate(row['Ngày chấm'] || row['Ngày'] || row['Date']);
       const typeStr = String(row['Loại đánh giá'] || row['Loại'] || 'QUIZ').trim().toUpperCase();
       const comment = String(row['Nhận xét'] || row['Comment'] || '').trim();
 
       if (!email || !assessmentName || scoreStr === undefined || !date) {
-        errors.push(`Dòng ${rowNum}: Thiếu Email, Tên bài kiểm tra, Điểm hoặc Ngày`);
+        errors.push(`Dòng ${rowNum}: Thiếu Email, Tên bài kiểm tra, Điểm hoặc Ngày không hợp lệ`);
         continue;
       }
 
@@ -448,7 +510,7 @@ export class ScoresService {
         continue;
       }
 
-      const student = classEntity.students.find((s) => s.email.toLowerCase() === email.toLowerCase());
+      const student = roster.find((s) => s.email.toLowerCase() === email.toLowerCase());
       if (!student) {
         errors.push(`Dòng ${rowNum}: Học sinh "${email}" không thuộc lớp này`);
         continue;
@@ -469,7 +531,7 @@ export class ScoresService {
 
       await this.createScore(teacherId, {
         classId: classEntity.id,
-        studentId: student.id,
+        studentId: (student.profileIds[0] ?? student.userId)!,
         assessmentName,
         assessmentType,
         score,

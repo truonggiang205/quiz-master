@@ -30,24 +30,24 @@ export class AdminSettingsController {
 
   @Get()
   @ApiOperation({ summary: 'Lấy cấu hình hệ thống (Admin)' })
-  getSettings(
+  async getSettings(
     @CurrentUser() user: any,
     @Headers('x-user-role') _roleHeader?: string,
   ) {
     this.checkAdmin(user);
-    const data = this.settingsService.getSettings();
+    const data = await this.settingsService.getSettings();
     return createSuccessResponse(data);
   }
 
   @Patch()
   @ApiOperation({ summary: 'Cập nhật cấu hình hệ thống (Admin)' })
-  updateSettings(
+  async updateSettings(
     @CurrentUser() user: any,
     @Body() updates: Partial<SystemSettings>,
     @Headers('x-user-role') _roleHeader?: string,
   ) {
     this.checkAdmin(user);
-    const data = this.settingsService.updateSettings(updates);
+    const data = await this.settingsService.updateSettings(updates);
     return createSuccessResponse(data, 'Cập nhật cấu hình thành công');
   }
 }

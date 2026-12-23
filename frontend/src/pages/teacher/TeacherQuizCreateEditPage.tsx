@@ -710,16 +710,11 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
         PLACEHOLDER_PREFIXES.some(p => q.content.trim().startsWith(p));
 
       const converted = parsedQs.map((q: any, idx: number) => {
-        let opts = (q.options || []).map((o: any, oIdx: number) => ({
+        const opts = (q.options || []).map((o: any, oIdx: number) => ({
           id: `opt-import-${Date.now()}-${idx}-${oIdx}`,
           text: (o.text || o.label || '').trim(),
           isCorrect: o.isCorrect ?? false,
         })).filter((o: any) => o.text !== '');
-
-        // If no options marked correct, mark the first one as default
-        if (opts.length > 0 && !opts.some((o: any) => o.isCorrect)) {
-          opts[0].isCorrect = true;
-        }
 
         const correctCount = opts.filter((o: any) => o.isCorrect).length;
         return {
@@ -763,6 +758,14 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
       });
 
       addToast({ type: 'success', title: `Đã nhập ${converted.length} câu hỏi từ file` });
+      const unanswered = converted.filter((q: any) => !q.options.some((o: any) => o.isCorrect)).length;
+      if (unanswered > 0) {
+        addToast({
+          type: 'warning',
+          title: `${unanswered} câu chưa có đáp án đúng`,
+          message: 'File không đánh dấu đáp án cho các câu này. Vui lòng chọn đáp án trước khi lưu đề.',
+        });
+      }
     } catch (err: any) {
       console.error('[Import]', err);
       addToast({

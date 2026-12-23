@@ -19,6 +19,8 @@ import {
   List,
 } from 'lucide-react';
 import { vietnamToday } from '../../utils/date.util';
+import { useUiStore } from '../../stores/ui.store';
+import { notify } from '../../utils/notification.util';
 import { TeachingService } from '../../services/teaching.service';
 import { ClassroomService } from '../../services/classroom.service';
 import { Modal } from '../../components/common/Modal';
@@ -30,6 +32,7 @@ import type {
 } from '../../types/teaching';
 import type { Classroom } from '../../types/classroom';
 import { useSearchParams } from 'react-router-dom';
+import { downloadBlob } from '../../utils/download.util';
 
 export const TeacherScoresPage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -218,12 +221,18 @@ export const TeacherScoresPage: React.FC = () => {
 
   // Delete Score
   const handleDeleteScore = async (id: string) => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa điểm này?')) return;
+    const confirmed = await useUiStore.getState().confirm({
+      title: 'Xóa điểm',
+      description: 'Bạn có chắc chắn muốn xóa điểm này?',
+      variant: 'danger',
+      confirmText: 'Xóa',
+    });
+    if (!confirmed) return;
     try {
       await TeachingService.deleteScore(id);
       fetchScoresData();
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Không thể xóa điểm');
+      notify.error('Không thể xóa điểm', err.response?.data?.message);
     }
   };
 
@@ -231,17 +240,10 @@ export const TeacherScoresPage: React.FC = () => {
   const handleExportExcel = async () => {
     try {
       const blob = await TeachingService.exportScores({ classId: selectedClassId });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `BangDiem_${currentClassObj?.name || 'Class'}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
+      downloadBlob(blob, `BangDiem_${currentClassObj?.name || 'Class'}.xlsx`);
     } catch (err) {
       console.error('Failed to export scores', err);
-      alert('Không thể xuất file Excel');
+      notify.error('Không thể xuất file Excel');
     }
   };
 
@@ -257,7 +259,7 @@ export const TeacherScoresPage: React.FC = () => {
       setImportResult(res);
       fetchScoresData();
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Lỗi khi nhập file Excel');
+      notify.error('Lỗi khi nhập file Excel', err.response?.data?.message);
     } finally {
       setImporting(false);
     }

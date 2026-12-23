@@ -31,10 +31,13 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      // Close only this dialog, not the modal it was opened from.
+      e.stopPropagation();
+      onClose();
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isOpen, onClose]);
 
   const variantIcons = {
@@ -62,6 +65,9 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 10 }}
           className="relative w-full max-w-md max-h-[calc(100dvh-2rem)] flex flex-col bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700/80 overflow-hidden"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label={title}
         >
           <div className="flex items-start justify-between gap-4 mb-4">
             <div className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-700/60">

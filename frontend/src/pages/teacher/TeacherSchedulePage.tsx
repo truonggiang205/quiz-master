@@ -26,6 +26,8 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { vietnamToday } from '../../utils/date.util';
+import { useUiStore } from '../../stores/ui.store';
+import { notify } from '../../utils/notification.util';
 import { TeachingService } from '../../services/teaching.service';
 import { ClassroomService } from '../../services/classroom.service';
 import { StudentService } from '../../services/student.service';
@@ -696,19 +698,25 @@ export const TeacherSchedulePage: React.FC = () => {
       setSelectedLesson(res);
       fetchLessons();
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Không thể cập nhật điểm danh');
+      notify.error('Không thể cập nhật điểm danh', err.response?.data?.message);
     }
   };
 
   // Delete lesson
   const handleDeleteLesson = async (lessonId: string) => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa buổi học này không?')) return;
+    const confirmed = await useUiStore.getState().confirm({
+      title: 'Xóa buổi học',
+      description: 'Bạn có chắc chắn muốn xóa buổi học này không?',
+      variant: 'danger',
+      confirmText: 'Xóa',
+    });
+    if (!confirmed) return;
     try {
       await TeachingService.deleteLesson(lessonId);
       setIsDetailModalOpen(false);
       fetchLessons();
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Không thể xóa buổi học');
+      notify.error('Không thể xóa buổi học', err.response?.data?.message);
     }
   };
 

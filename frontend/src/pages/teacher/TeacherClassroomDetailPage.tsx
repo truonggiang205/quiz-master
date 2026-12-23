@@ -42,6 +42,7 @@ import {
   Line,
   CartesianGrid,
 } from 'recharts';
+import { downloadBlob } from '../../utils/download.util';
 
 const SCORE_COLORS = ['#f43f5e', '#f59e0b', '#3b82f6', '#10b981'];
 
@@ -175,15 +176,8 @@ export const TeacherClassroomDetailPage: React.FC = () => {
     setIsExporting(true);
     try {
       const blob = await ClassroomService.exportStudents(id);
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
       const cleanName = (classroom?.name || 'Lop_hoc').replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]/g, '_');
-      a.download = `Danh_sach_hoc_sinh_${cleanName}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
+      downloadBlob(blob, `Danh_sach_hoc_sinh_${cleanName}.xlsx`);
       addToast({
         type: 'success',
         title: 'Xuất Excel thành công',

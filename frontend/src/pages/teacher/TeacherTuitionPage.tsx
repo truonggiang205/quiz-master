@@ -62,6 +62,7 @@ import type {
 } from '../../types/teaching';
 import type { Classroom } from '../../types/classroom';
 import { useSearchParams, useNavigate } from 'react-router-dom';
+import { downloadBlob } from '../../utils/download.util';
 
 const POPULAR_BANKS = [
   { code: 'MB', name: 'MBBank (Quân Đội)' },
@@ -82,7 +83,7 @@ export const TeacherTuitionPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const initialClassId = searchParams.get('classId') || 'ALL';
   const { user } = useAuthStore();
-  const { addToast } = useUiStore();
+  const { addToast, confirm } = useUiStore();
 
   const [tuitionList, setTuitionList] = useState<TuitionRow[]>([]);
   const [classes, setClasses] = useState<Classroom[]>([]);
@@ -458,7 +459,13 @@ export const TeacherTuitionPage: React.FC = () => {
 
   // Delete Adjustment
   const handleDeleteAdjustment = async (adjustmentId: string) => {
-    if (!window.confirm('Bạn có chắc muốn xóa khoản điều chỉnh này không?')) return;
+    const confirmed = await confirm({
+      title: 'Xóa khoản điều chỉnh',
+      description: 'Bạn có chắc muốn xóa khoản điều chỉnh này không?',
+      variant: 'danger',
+      confirmText: 'Xóa',
+    });
+    if (!confirmed) return;
     try {
       await withNotification(
         {
@@ -550,14 +557,7 @@ export const TeacherTuitionPage: React.FC = () => {
             classId: selectedClassId !== 'ALL' ? selectedClassId : undefined,
             status: selectedStatus !== 'ALL' ? (selectedStatus as TuitionStatus) : undefined,
           });
-          const url = window.URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `BaoCao_HocPhi_${selectedMonth}.xlsx`;
-          document.body.appendChild(a);
-          a.click();
-          window.URL.revokeObjectURL(url);
-          document.body.removeChild(a);
+          downloadBlob(blob, `BaoCao_HocPhi_${selectedMonth}.xlsx`);
         }
       );
     } catch (err) {

@@ -20,12 +20,16 @@ export class BugReportService {
   }
 
   async getAllReports() {
-    return this.bugReportRepo.find({
+    const reports = await this.bugReportRepo.find({
       relations: { user: true },
       order: {
         createdAt: 'DESC',
       },
     });
+    return reports.map(({ user, ...report }) => ({
+      ...report,
+      user: user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, role: user.role } : null,
+    }));
   }
 
   async updateStatus(id: string, dto: UpdateBugReportStatusDto) {

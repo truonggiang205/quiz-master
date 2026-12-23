@@ -5,7 +5,7 @@ import {
   Patch,
   Param,
   Body,
-  UnauthorizedException,
+  ForbiddenException,
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
@@ -14,7 +14,7 @@ import { createSuccessResponse } from '../../common/dto/api-response.dto.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { UserEntity } from '../../entities/user.entity.js';
-import { AppealStatus } from '../../entities/appeal.entity.js';
+import { CreateAppealDto, ReplyAppealDto } from './dto/appeal.dto.js';
 
 @ApiTags('Appeals')
 @Controller('appeals')
@@ -35,12 +35,12 @@ export class AppealsController {
   async createAppeal(
     @CurrentUser() user: UserEntity,
     @Param('submissionId') submissionId: string,
-    @Body('reason') reason: string,
+    @Body() dto: CreateAppealDto,
   ) {
     if (user.role !== 'STUDENT') {
-      throw new UnauthorizedException('Chỉ học sinh mới có quyền gửi phúc khảo');
+      throw new ForbiddenException('Chỉ học sinh mới có quyền gửi phúc khảo');
     }
-    const data = await this.appealsService.createAppeal(user.id, submissionId, reason);
+    const data = await this.appealsService.createAppeal(user.id, submissionId, dto.reason);
     return createSuccessResponse(data, 'Đã gửi yêu cầu phúc khảo thành công');
   }
 
@@ -49,10 +49,10 @@ export class AppealsController {
   async replyAppeal(
     @CurrentUser() user: UserEntity,
     @Param('id') appealId: string,
-    @Body() dto: { status: AppealStatus; reply: string },
+    @Body() dto: ReplyAppealDto,
   ) {
     if (user.role !== 'TEACHER') {
-      throw new UnauthorizedException('Chỉ giáo viên mới có quyền xử lý phúc khảo');
+      throw new ForbiddenException('Chỉ giáo viên mới có quyền xử lý phúc khảo');
     }
     const data = await this.appealsService.replyAppeal(user.id, appealId, dto.status, dto.reply);
     return createSuccessResponse(data, 'Đã phản hồi phúc khảo');

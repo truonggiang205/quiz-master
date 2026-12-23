@@ -2,7 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
-  UnauthorizedException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -163,7 +163,7 @@ export class StudentsService {
   async createExternalStudent(teacherId: string, dto: CreateExternalStudentDto) {
     const teacher = await this.userRepo.findOneBy({ id: teacherId });
     if (!teacher || teacher.role !== 'TEACHER') {
-      throw new UnauthorizedException('Chỉ giáo viên mới có quyền tạo học sinh ngoài hệ thống');
+      throw new ForbiddenException('Chỉ giáo viên mới có quyền tạo học sinh ngoài hệ thống');
     }
 
     const student = this.teacherStudentRepo.create({
@@ -624,13 +624,17 @@ export class StudentsService {
     };
   }
 
+  private inviteUrl(teacherId: string): string {
+    return `/student/accept-invite?t=${teacherId}`;
+  }
+
   /**
    * Gửi lời mời học sinh qua email (Workflow mời học sinh có tài khoản).
    */
   async inviteStudentByEmail(teacherId: string, email: string) {
     const teacher = await this.userRepo.findOneBy({ id: teacherId });
     if (!teacher || teacher.role !== 'TEACHER') {
-      throw new UnauthorizedException('Chỉ giáo viên mới được mời học sinh');
+      throw new ForbiddenException('Chỉ giáo viên mới được mời học sinh');
     }
 
     const student = await this.userRepo.findOneBy({ email: email.toLowerCase() });
@@ -644,7 +648,7 @@ export class StudentsService {
       throw new BadRequestException('Tài khoản này không phải là tài khoản học sinh.');
     }
 
-    const actionUrl = `/student/accept-invite?t=${teacher.id}`;
+    const actionUrl = this.inviteUrl(teacher.id);
 
     await this.notificationsService.createPersonalNotification(
       student.id,
@@ -667,7 +671,7 @@ export class StudentsService {
       relations: { teachers: true },
     });
     if (!student || student.role !== 'STUDENT') {
-      throw new UnauthorizedException('Chỉ học sinh mới được chấp nhận lời mời');
+      throw new ForbiddenException('Chỉ học sinh mới được chấp nhận lời mời');
     }
 
     const teacher = await this.userRepo.findOneBy({ id: teacherId });
@@ -677,6 +681,11 @@ export class StudentsService {
 
     if (student.teachers.some((t) => t.id === teacher.id)) {
       throw new BadRequestException('Bạn đã là học sinh của giáo viên này rồi');
+    }
+
+    const inviteUrl = this.inviteUrl(teacher.id);
+    if (!(await this.notificationsService.findPersonalNotification(student.id, inviteUrl))) {
+      throw new ForbiddenException('Bạn chưa được giáo viên này mời, hoặc lời mời đã được sử dụng');
     }
 
     student.teachers.push(teacher);
@@ -701,6 +710,7 @@ export class StudentsService {
       });
       await this.teacherStudentRepo.save(teacherStudent);
     }
+    await this.notificationsService.consumeAction(student.id, inviteUrl);
 
     await this.notificationsService.createPersonalNotification(
       teacher.id,

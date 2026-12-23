@@ -33,8 +33,8 @@ test.describe('Teacher Module — RBAC & Security Access Control', () => {
       isPrivate: false,
     });
 
-    // Backend phải trả về 401 Unauthorized
-    expect(res.status).toBe(401);
+    // Backend phải trả về 403 Forbidden
+    expect(res.status).toBe(403);
     expect(JSON.stringify(res.body)).toMatch(/Chỉ giáo viên mới được tạo lớp học|không có quyền/i);
   });
 });

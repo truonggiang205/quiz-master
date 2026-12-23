@@ -1,4 +1,5 @@
-import { createParamDecorator, ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { createParamDecorator, ExecutionContext } from '@nestjs/common';
+import { sessionInvalid } from '../errors.js';
 
 export const CurrentUser = createParamDecorator(
   (data: unknown, ctx: ExecutionContext) => {
@@ -6,6 +7,6 @@ export const CurrentUser = createParamDecorator(
     if (request.user) {
       return request.user;
     }
-    throw new UnauthorizedException('Không tìm thấy thông tin xác thực');
+    throw sessionInvalid('Không tìm thấy thông tin xác thực');
   },
 );

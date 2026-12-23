@@ -9,12 +9,12 @@ import {
   Param,
   Body,
   Query,
-  Headers,
   ForbiddenException,
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { AdminUsersService } from './admin-users.service.js';
+import { ResetUserPasswordDto } from './dto/reset-user-password.dto.js';
 import { createSuccessResponse } from '../../common/dto/api-response.dto.js';
 
 @ApiTags('Admin Users')
@@ -34,7 +34,6 @@ export class AdminUsersController {
   @ApiOperation({ summary: 'Lấy danh sách người dùng (Admin)' })
   async getUsers(
     @CurrentUser() user: any,
-    @Headers('x-user-role') _roleHeader?: string,
     @Query('role') role?: string,
     @Query('search') search?: string,
   ) {
@@ -48,7 +47,6 @@ export class AdminUsersController {
   async toggleUserStatus(
     @CurrentUser() user: any,
     @Param('id') id: string,
-    @Headers('x-user-role') _roleHeader?: string,
   ) {
     this.checkAdmin(user);
     const updated = await this.adminUsersService.toggleUserStatus(id);
@@ -60,11 +58,10 @@ export class AdminUsersController {
   async resetUserPassword(
     @CurrentUser() user: any,
     @Param('id') id: string,
-    @Body('newPassword') newPassword?: string,
-    @Headers('x-user-role') _roleHeader?: string,
+    @Body() dto: ResetUserPasswordDto,
   ) {
     this.checkAdmin(user);
-    const result = await this.adminUsersService.resetUserPassword(id, newPassword);
+    const result = await this.adminUsersService.resetUserPassword(id, dto.newPassword);
     return createSuccessResponse(result, 'Đặt lại mật khẩu thành công');
   }
 }

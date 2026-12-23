@@ -54,7 +54,7 @@ export class NotificationsService {
 
   async markAsRead(userId: string, notificationId: string) {
     const notification = await this.notificationRepo.findOneBy({ id: notificationId });
-    if (!notification) {
+    if (!notification || (notification.type === NotificationType.PERSONAL && notification.recipientId !== userId)) {
       throw new NotFoundException('Không tìm thấy thông báo');
     }
 
@@ -95,6 +95,16 @@ export class NotificationsService {
       }
     }
     return { success: true };
+  }
+
+  /** An invitation exists only as the personal notification that carries its link. */
+  async findPersonalNotification(recipientId: string, actionUrl: string) {
+    return this.notificationRepo.findOneBy({ type: NotificationType.PERSONAL, recipientId, actionUrl });
+  }
+
+  /** Makes the link single-use: every copy sent to this person stops being an invitation. */
+  async consumeAction(recipientId: string, actionUrl: string) {
+    await this.notificationRepo.update({ recipientId, actionUrl }, { actionUrl: null as any, actionText: null as any });
   }
 
   // --- Helpers to create notifications ---

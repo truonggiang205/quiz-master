@@ -51,6 +51,11 @@ test.describe('Phân hệ Xác thực - Kiểm thử Đăng nhập & Quên mật
   });
 
   test('TC-AUTH-008: Luồng Quên mật khẩu và Đặt lại mật khẩu bằng mã OTP', async ({ page }) => {
+    // Dùng tài khoản riêng: đổi mật khẩu sẽ thu hồi mọi phiên cũ, kể cả phiên dùng chung của các test khác.
+    const email = uniqueEmail('reset');
+    await page.request.post(`${TEST_CONFIG.API_URL}/auth/register`, {
+      data: { name: 'Học Sinh Đổi Mật Khẩu', email, password: 'Password@123', role: 'STUDENT' },
+    });
     // Lắng nghe response API forgot-password để lấy devOtp (mã OTP được backend trả về khi test)
     let capturedOtp = '';
     page.on('response', async (res) => {
@@ -66,7 +71,7 @@ test.describe('Phân hệ Xác thực - Kiểm thử Đăng nhập & Quên mật
       }
     });
 
-    await loginPage.requestForgotPassword(TEST_USERS.STUDENT.email);
+    await loginPage.requestForgotPassword(email);
 
     // Chờ giao diện chuyển sang nhập OTP
     await expect(loginPage.otpInput).toBeVisible({ timeout: 10000 });
@@ -79,7 +84,7 @@ test.describe('Phân hệ Xác thực - Kiểm thử Đăng nhập & Quên mật
     }
 
     if (capturedOtp) {
-      await loginPage.resetPassword(capturedOtp, TEST_USERS.STUDENT.password);
+      await loginPage.resetPassword(capturedOtp, 'NewPassword@123');
       await loginPage.expectToast(/thành công|đăng nhập lại/i);
     }
   });

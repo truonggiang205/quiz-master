@@ -72,7 +72,7 @@ export const UserManagementPage: React.FC = () => {
       addToast({ type: 'error', title: 'Không thể reset mật khẩu Admin' });
       return;
     }
-    const newPass = window.prompt('Nhập mật khẩu mới (để trống sẽ mặc định là 123456):', '123456');
+    const newPass = window.prompt('Nhập mật khẩu mới, ít nhất 6 ký tự (để trống để hệ thống tự tạo mật khẩu ngẫu nhiên):', '');
     if (newPass === null) return; // Cancelled
 
     try {
@@ -84,7 +84,15 @@ export const UserManagementPage: React.FC = () => {
           errorTitle: 'Lỗi khi đặt lại mật khẩu',
         },
         async () => {
-          await adminService.resetUserPassword(id, newPass);
+          const result = await adminService.resetUserPassword(id, newPass);
+          if (!newPass) {
+            addToast({
+              type: 'warning',
+              title: 'Mật khẩu mới',
+              message: `Gửi cho người dùng mật khẩu này: ${result.newPassword}`,
+              duration: 0,
+            });
+          }
         }
       );
     } catch {

@@ -40,7 +40,8 @@ export const FloatingChat: React.FC = () => {
 
     // Initialize socket
     const newSocket = io(socketUrl, {
-      query: { userId: user.id },
+      // Read again on every reconnect so a renewed session is picked up.
+      auth: (cb) => cb({ token: localStorage.getItem('quizmaster_auth_token') }),
     });
 
     setSocket(newSocket);
@@ -88,6 +89,10 @@ export const FloatingChat: React.FC = () => {
       });
     });
 
+    newSocket.on('messageError', ({ message }: { message: string }) => {
+      addToast({ type: 'error', title: message });
+    });
+
     newSocket.on('userTyping', ({ userId, isTyping }: { userId: string, isTyping: boolean }) => {
       setTypingUsers(prev => ({ ...prev, [userId]: isTyping }));
     });
@@ -99,7 +104,7 @@ export const FloatingChat: React.FC = () => {
     return () => {
       newSocket.disconnect();
     };
-  }, [user]);
+  }, [user?.id]);
 
   useEffect(() => {
     // Listen for custom event to open chat from toast click
@@ -164,7 +169,7 @@ export const FloatingChat: React.FC = () => {
     if (isOpen && activeConv && activeConv.id !== 'temp' && messages.length > 0) {
       const unreadFromOther = messages.some(m => !m.isRead && m.senderId !== user?.id);
       if (unreadFromOther) {
-        socket?.emit('readMessages', { receiverId: activeConv.otherUser?.id, conversationId: activeConv.id });
+        socket?.emit('readMessages', { conversationId: activeConv.id });
         setMessages(prev => prev.map(m => m.senderId !== user?.id ? { ...m, isRead: true } : m));
       }
     }
@@ -299,7 +304,7 @@ export const FloatingChat: React.FC = () => {
                   <input
                     type="text"
                     aria-label="Tìm kiếm theo tên hoặc email"
-                    placeholder="Tìm theo tên hoặc email..."
+                    placeholder="Tìm theo tên, hoặc nhập đủ email..."
                     value={searchQuery}
                     onChange={handleSearch}
                     className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100 transition-all shadow-sm"
@@ -322,7 +327,7 @@ export const FloatingChat: React.FC = () => {
                           <div className="flex-1 overflow-hidden">
                             <p className="font-bold text-sm text-slate-800 truncate group-hover:text-sky-700 transition-colors">{u.name}</p>
                             <div className="flex items-center gap-1.5 mt-0.5">
-                              <Mail className="w-3 h-3 text-slate-400 group-hover:text-sky-400 transition-colors" />
+                              {u.email && <Mail className="w-3 h-3 text-slate-400 group-hover:text-sky-400 transition-colors" />}
                               <p className="text-[11px] text-slate-500 truncate">{u.email}</p>
                             </div>
                             <p className="text-[10px] uppercase font-bold text-sky-500/70 mt-0.5">{u.role === 'TEACHER' ? 'Giáo viên' : 'Học sinh'}</p>

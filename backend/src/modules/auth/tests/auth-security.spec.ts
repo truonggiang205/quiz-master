@@ -21,6 +21,9 @@ describe('AUTH FINAL AUDIT — JWT LIFECYCLE, LOGOUT & TOKEN INVALIDATION (18 Te
         if (opts.where?.id) {
           return userStore.find((u) => u.id === opts.where.id) || null;
         }
+        if (opts.where?.email) {
+          return userStore.find((u) => u.email.toLowerCase() === opts.where.email) || null;
+        }
         return null;
       }),
       findOneBy: vi.fn(async (opts: any) => {

@@ -29,7 +29,7 @@ cp .env.example .env
 npm run dev
 ```
 
-Database mới chưa có tài khoản nào. Hãy đăng ký trên giao diện. Khi chưa cấu hình SMTP, mã OTP nằm trong response của API đăng ký.
+Database mới chưa có tài khoản nào. Hãy đăng ký trên giao diện. Khi chưa cấu hình SMTP, đặt `ALLOW_DEV_OTP=true` trong `backend/.env` để mã OTP nằm trong response của API đăng ký (chỉ dùng trên máy cá nhân).
 
 ## Test giao diện (E2E)
 

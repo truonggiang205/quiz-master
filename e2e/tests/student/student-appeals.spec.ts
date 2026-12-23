@@ -90,18 +90,18 @@ test.describe('Batch 4 — Appeals Workflow & Security RBAC', () => {
     expect(res.body?.message).toContain('Không tìm thấy bài nộp');
   });
 
-  test('TC-B4-012: Chặn Giáo viên gửi yêu cầu phúc khảo (chỉ dành riêng cho Học sinh - 401 Unauthorized)', async () => {
+  test('TC-B4-012: Chặn Giáo viên gửi yêu cầu phúc khảo (chỉ dành riêng cho Học sinh - 403 Forbidden)', async () => {
     test.skip(!submissionId, 'Chưa có bài nộp');
 
     const res = await teacherApi.post(`/appeals/submissions/${submissionId}`, {
       reason: 'Giáo viên cố gắng tự gửi phúc khảo',
     });
 
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
     expect(res.body?.message).toContain('Chỉ học sinh mới có quyền gửi phúc khảo');
   });
 
-  test('TC-B4-013: Chặn Học sinh tự phản hồi / duyệt yêu cầu phúc khảo (401 Unauthorized)', async () => {
+  test('TC-B4-013: Chặn Học sinh tự phản hồi / duyệt yêu cầu phúc khảo (403 Forbidden)', async () => {
     test.skip(!appealId, 'Chưa có yêu cầu phúc khảo');
 
     const res = await studentApi.patch(`/appeals/${appealId}/reply`, {
@@ -109,7 +109,7 @@ test.describe('Batch 4 — Appeals Workflow & Security RBAC', () => {
       reply: 'Học sinh tự duyệt phúc khảo của chính mình',
     });
 
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
     expect(res.body?.message).toContain('Chỉ giáo viên mới có quyền xử lý phúc khảo');
   });
 

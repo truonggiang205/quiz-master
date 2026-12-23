@@ -1,7 +1,8 @@
-import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserEntity } from '../../entities/user.entity.js';
+import { sessionInvalid } from '../../common/errors.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 
 @Injectable()
@@ -17,7 +18,7 @@ export class UsersService {
       throw new NotFoundException('Không tìm thấy người dùng');
     }
     if (user.isActive === false) {
-      throw new UnauthorizedException('Tài khoản của bạn đã bị khóa bởi quản trị viên');
+      throw sessionInvalid('Tài khoản của bạn đã bị khóa bởi quản trị viên');
     }
     return user;
   }
@@ -28,7 +29,7 @@ export class UsersService {
       throw new NotFoundException('Không tìm thấy người dùng để cập nhật');
     }
     if (user.isActive === false) {
-      throw new UnauthorizedException('Tài khoản của bạn đã bị khóa bởi quản trị viên');
+      throw sessionInvalid('Tài khoản của bạn đã bị khóa bởi quản trị viên');
     }
 
     const { dob, ...rest } = dto;

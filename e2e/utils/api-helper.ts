@@ -32,9 +32,6 @@ export class ApiHelper {
     if (this.token) {
       headers['Authorization'] = `Bearer ${this.token}`;
     }
-    if (this.role) {
-      headers['x-user-role'] = this.role;
-    }
     return headers;
   }
 

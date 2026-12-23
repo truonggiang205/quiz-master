@@ -575,7 +575,12 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
         ]);
         const keyChanged = processedQuestions.some((pq) => initialMap.has(pq.id) && answerKey(initialMap.get(pq.id)) !== answerKey(pq));
         if (keyChanged) {
-          regradeMessage = (await submissionService.regradeQuiz(id)).message;
+          // Đề đã lưu xong, nên lỗi chấm lại không được báo thành lỗi lưu đề
+          try {
+            regradeMessage = (await submissionService.regradeQuiz(id)).message;
+          } catch {
+            regradeMessage = 'Chưa chấm lại được bài đã nộp, hãy bấm "Chấm lại theo đáp án hiện tại" ở trang kết quả.';
+          }
         }
         initialQuestionsRef.current = JSON.parse(JSON.stringify(processedQuestions));
       } else {

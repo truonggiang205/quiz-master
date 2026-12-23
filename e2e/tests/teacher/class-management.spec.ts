@@ -4,8 +4,8 @@ import { ApiHelper } from '../../utils/api-helper';
 import path from 'path';
 import fs from 'fs';
 
-// Resolve xlsx from frontend dependencies without adding new root packages
-const XLSX = require(path.resolve(__dirname, '../../../frontend/node_modules/xlsx'));
+// Resolve exceljs from backend dependencies without adding new root packages
+const ExcelJS = require(path.resolve(__dirname, '../../../backend/node_modules/exceljs'));
 
 test.describe('Teacher Module — Class Management & Student List (TC-TCH-CLASS)', () => {
   test.use({ storageState: STORAGE_PATHS.TEACHER });
@@ -195,10 +195,9 @@ test.describe('Teacher Module — Class Management & Student List (TC-TCH-CLASS)
       },
     ];
 
-    const ws = XLSX.utils.json_to_sheet(testData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'HocSinh');
-    XLSX.writeFile(wb, tempFilePath);
+    const wb = new ExcelJS.Workbook();
+    wb.addWorksheet('HocSinh').addRows([Object.keys(testData[0]), ...testData.map((row) => Object.values(row))]);
+    await wb.xlsx.writeFile(tempFilePath);
 
     try {
       // Upload file

@@ -9,7 +9,7 @@ import { CreateClassDto, JoinClassDto } from './dto/classroom.dto.js';
 import { TeacherStudentEntity } from '../students/entities/teacher-student.entity.js';
 import { LessonEntity, TuitionItemEntity } from '../teaching/entities/index.js';
 import * as bcrypt from 'bcrypt';
-import * as xlsx from 'xlsx';
+import { readFirstSheet, writeSheet } from '../../common/utils/excel.util.js';
 import crypto from 'crypto';
 
 export interface ClassroomStats {
@@ -869,21 +869,9 @@ export class ClassroomsService {
     let parsedRows: { name: string; email: string; username?: string; phone?: string; school?: string }[] = [];
 
     if (fileBuffer) {
-      let workbook: xlsx.WorkBook;
-      try {
-        workbook = xlsx.read(fileBuffer, { type: 'buffer' });
-      } catch {
-        throw new BadRequestException('File không đúng định dạng Excel (.xlsx, .xls)');
-      }
+      const rawData = await readFirstSheet(fileBuffer);
 
-      if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
-        throw new BadRequestException('File Excel không có sheet nào');
-      }
-
-      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rawData = xlsx.utils.sheet_to_json<any[]>(firstSheet, { header: 1 });
-
-      if (!rawData || rawData.length <= 1) {
+      if (rawData.length <= 1) {
         throw new BadRequestException('File Excel rỗng hoặc chỉ có dòng tiêu đề');
       }
 
@@ -1119,24 +1107,9 @@ export class ClassroomsService {
       s.school || '',
     ]);
 
-    const worksheet = xlsx.utils.aoa_to_sheet([headers, ...dataRows]);
-
     // Định dạng độ rộng cột
-    worksheet['!cols'] = [
-      { wch: 6 },
-      { wch: 25 },
-      { wch: 30 },
-      { wch: 20 },
-      { wch: 18 },
-      { wch: 16 },
-      { wch: 16 },
-      { wch: 25 },
-    ];
-
-    const workbook = xlsx.utils.book_new();
-    xlsx.utils.book_append_sheet(workbook, worksheet, 'Học sinh');
-
-    const buffer = xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+    const columnWidths = [6, 25, 30, 20, 18, 16, 16, 25];
+    const buffer = await writeSheet('Học sinh', [headers, ...dataRows], columnWidths);
     const safeName = className.replace(/[^a-zA-Z0-9_\u00C0-\u1EF9]/g, '_');
 
     return {

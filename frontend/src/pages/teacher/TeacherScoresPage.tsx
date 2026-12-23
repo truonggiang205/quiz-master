@@ -686,7 +686,7 @@ export const TeacherScoresPage: React.FC = () => {
           <div className="border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-2xl p-6 text-center">
             <input
               type="file"
-              accept=".xlsx, .xls"
+              accept=".xlsx"
               onChange={(e) => setImportFile(e.target.files?.[0] || null)}
               className="hidden"
               id="excel-score-file-input"

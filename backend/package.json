@@ -60,8 +60,7 @@
     "socket.io": "^4.8.3",
     "streamifier": "^0.1.1",
     "typeorm": "^1.1.1",
-    "uuid": "^14.0.2",
-    "xlsx": "^0.18.5"
+    "uuid": "^14.0.2"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",

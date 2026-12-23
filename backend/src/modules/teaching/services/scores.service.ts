@@ -14,7 +14,7 @@ import { LessonEntity } from '../entities/lesson.entity.js';
 import { CreateScoreDto, UpdateScoreDto } from '../dto/score.dto.js';
 import { findStudentProfile, resolveStudentProfile } from '../utils/student-profile.util.js';
 import { parseExcelDate } from '../utils/excel-cell.util.js';
-import * as xlsx from 'xlsx';
+import { readFirstSheet, writeSheet } from '../../../common/utils/excel.util.js';
 import crypto from 'crypto';
 
 export interface ScoreMatrixStudent {
@@ -411,46 +411,53 @@ export class ScoresService {
   ): Promise<Buffer> {
     if (query.classId) {
       const matrix = await this.getClassScoreMatrix(teacherId, query.classId);
-      const rows = matrix.students.map((st, idx) => {
-        const row: Record<string, any> = {
-          STT: idx + 1,
-          'Học sinh': st.studentName,
-          Email: st.studentEmail,
-        };
-
-        for (const ass of matrix.assessments) {
+      const headers = [
+        'STT',
+        'Học sinh',
+        'Email',
+        ...matrix.assessments.map((ass) => ass.name),
+        'Điểm trung bình (hệ 10)',
+      ];
+      const rows = matrix.students.map((st, idx) => [
+        idx + 1,
+        st.studentName,
+        st.studentEmail,
+        ...matrix.assessments.map((ass) => {
           const sc = st.scores[ass.key];
-          row[ass.name] = sc ? `${sc.score}/${sc.maxScore}` : '-';
-        }
+          return sc ? `${sc.score}/${sc.maxScore}` : '-';
+        }),
+        st.averageScore,
+      ]);
 
-        row['Điểm trung bình (hệ 10)'] = st.averageScore;
-        return row;
-      });
-
-      const worksheet = xlsx.utils.json_to_sheet(rows);
-      const workbook = xlsx.utils.book_new();
-      xlsx.utils.book_append_sheet(workbook, worksheet, 'BangDiem');
-      return xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+      return writeSheet('BangDiem', [headers, ...rows]);
     }
 
     const scores = await this.getScores(teacherId, query);
-    const rows = scores.map((sc, idx) => ({
-      STT: idx + 1,
-      'Học sinh': sc.student?.name || '',
-      Email: sc.student?.email || '',
-      'Lớp học': sc.class?.name || '',
-      'Loại đánh giá': sc.assessmentType,
-      'Tên bài kiểm tra': sc.assessmentName,
-      'Điểm đạt được': sc.score,
-      'Thang điểm': sc.maxScore,
-      'Ngày chấm': sc.date,
-      'Nhận xét': sc.comment || '',
-    }));
-
-    const worksheet = xlsx.utils.json_to_sheet(rows);
-    const workbook = xlsx.utils.book_new();
-    xlsx.utils.book_append_sheet(workbook, worksheet, 'DanhSachDiem');
-    return xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+    const headers = [
+      'STT',
+      'Học sinh',
+      'Email',
+      'Lớp học',
+      'Loại đánh giá',
+      'Tên bài kiểm tra',
+      'Điểm đạt được',
+      'Thang điểm',
+      'Ngày chấm',
+      'Nhận xét',
+    ];
+    const rows = scores.map((sc, idx) => [
+      idx + 1,
+      sc.student?.name || '',
+      sc.student?.email || '',
+      sc.class?.name || '',
+      sc.assessmentType,
+      sc.assessmentName,
+      sc.score,
+      sc.maxScore,
+      sc.date,
+      sc.comment || '',
+    ]);
+    return writeSheet('DanhSachDiem', [headers, ...rows]);
   }
 
   async importScoresFromExcel(
@@ -468,14 +475,16 @@ export class ScoresService {
       throw new ForbiddenException('Bạn không có quyền nhập điểm cho lớp này');
     }
 
-    const workbook = xlsx.read(fileBuffer, { type: 'buffer' });
-    const sheetName = workbook.SheetNames[0];
-    if (!sheetName) {
-      throw new BadRequestException('File Excel không có dữ liệu');
-    }
-
-    const rawRows: any[] = xlsx.utils.sheet_to_json(workbook.Sheets[sheetName]);
-    if (!rawRows || rawRows.length === 0) {
+    const [headerRow = [], ...dataRows] = await readFirstSheet(fileBuffer);
+    const headers = headerRow.map((cell) => String(cell ?? '').trim());
+    const rawRows = dataRows
+      .map((cells, index) => ({
+        rowNum: index + 2,
+        row: Object.fromEntries(headers.map((header, column) => [header, cells[column]])),
+        isEmpty: cells.every((cell) => cell === undefined || cell === ''),
+      }))
+      .filter(({ isEmpty }) => !isEmpty);
+    if (rawRows.length === 0) {
       throw new BadRequestException('Sheet đầu tiên của file Excel trống');
     }
 
@@ -483,10 +492,7 @@ export class ScoresService {
     let successCount = 0;
     const errors: string[] = [];
 
-    for (let i = 0; i < rawRows.length; i++) {
-      const row = rawRows[i];
-      const rowNum = i + 2;
-
+    for (const { row, rowNum } of rawRows) {
       const email = String(row['Email'] || row['email'] || '').trim();
       const assessmentName = String(
         row['Tên bài kiểm tra'] || row['Bài kiểm tra'] || row['AssessmentName'] || '',

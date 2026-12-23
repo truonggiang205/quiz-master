@@ -188,7 +188,7 @@ export const TeacherQuizListPage: React.FC = () => {
                 </span>
                 <span className="text-slate-300 dark:text-slate-700">•</span>
                 <span className="text-xs text-slate-400 font-semibold">
-                  {quiz.questionCount} câu hỏi ({quiz.totalScore} điểm)
+                  {quiz.questionCount} câu hỏi ({(quiz.totalPoints / 100).toFixed(2)} điểm)
                 </span>
               </div>
 

@@ -12,6 +12,7 @@ import { UploadService } from '../upload/upload.service.js';
 import { QuizzesService } from '../quizzes/quizzes.service.js';
 import { gradeWithRubric } from '../grading/rubric/rubric-grader.js';
 import { DEFAULT_GRADING_CONFIG } from '../grading/grading.config.js';
+import { createId } from '../../common/utils/id.util.js';
 import { parseDocx } from '../upload/parsers/docx.parser.js';
 import { parseQuestions, type ParsedQuestion } from '../upload/parsers/question.parser.js';
 
@@ -121,7 +122,7 @@ export class QuestionsService {
   async saveToBank(teacherId: string, dto: CreateQuestionDto) {
     this.validateStatements(dto.type, dto.options);
     const optionsWithIds: QuestionOption[] = (dto.options || []).map((opt, idx) => ({
-      id: opt.id || `opt-${Date.now()}-${idx}`,
+      id: opt.id || createId('opt'),
       text: opt.text,
       isCorrect: opt.isCorrect,
     }));
@@ -137,7 +138,7 @@ export class QuestionsService {
     }
 
     const newQuestion = this.questionRepo.create({
-      id: `q-bank-${Date.now()}`,
+      id: createId('q-bank'),
       teacherId,
       isBank: true,
       content: dto.content,
@@ -167,12 +168,12 @@ export class QuestionsService {
     // Clone them
     const newQuestions = bankQuestions.map((bankQ: QuestionEntity, idx: number) => {
       return this.questionRepo.create({
-        id: `q-${Date.now()}-${idx}`,
+        id: createId('q'),
         quizId,
         content: bankQ.content,
         imageUrl: bankQ.imageUrl,
         type: bankQ.type,
-        options: bankQ.options.map((opt: any) => ({ ...opt, id: `opt-${Date.now()}-${idx}-${Math.random().toString(36).substring(7)}` })),
+        options: bankQ.options.map((opt: any) => ({ ...opt, id: createId('opt') })),
         essayRubric: bankQ.essayRubric || null,
         score: bankQ.score,
         points: bankQ.points || 0,
@@ -192,7 +193,7 @@ export class QuestionsService {
     const quiz = await this.assertQuizAccess(quizId, user, true);
     this.validateStatements(dto.type, dto.options);
     const optionsWithIds: QuestionOption[] = (dto.options || []).map((opt, idx) => ({
-      id: opt.id || `opt-${Date.now()}-${idx}`,
+      id: opt.id || createId('opt'),
       text: opt.text,
       isCorrect: opt.isCorrect,
     }));
@@ -211,7 +212,7 @@ export class QuestionsService {
     }
 
     const newQuestion = this.questionRepo.create({
-      id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      id: createId('q'),
       quizId,
       content: dto.content,
       imageUrl: finalImageUrl,
@@ -254,7 +255,7 @@ export class QuestionsService {
 
     if (dto.options) {
       question.options = dto.options.map((opt, idx) => ({
-        id: opt.id || `opt-${Date.now()}-${idx}`,
+        id: opt.id || createId('opt'),
         text: opt.text,
         isCorrect: opt.isCorrect,
       }));
@@ -311,6 +312,10 @@ export class QuestionsService {
     const submissionsCount = await this.submissionRepo.count({ where: { quizId } });
     const hasSubmissions = submissionsCount > 0;
 
+    if (hasSubmissions && dto.deletedIds?.length) {
+      throw new BadRequestException('Không thể xóa câu hỏi vì bài thi đã có học sinh làm bài.');
+    }
+
     let createdCount = 0;
     let updatedCount = 0;
     let deletedCount = 0;
@@ -320,13 +325,11 @@ export class QuestionsService {
     await this.questionRepo.manager.transaction(async (manager) => {
       const qRepo = manager.getRepository(QuestionEntity);
 
-      // 1. Xóa các câu hỏi bị lược bỏ (chỉ xóa khi chưa có học sinh nộp bài)
+      // 1. Xóa các câu hỏi bị lược bỏ
       if (dto.deletedIds && dto.deletedIds.length > 0) {
-        if (!hasSubmissions) {
-          const deleteRes = await qRepo.delete({ id: In(dto.deletedIds), quizId });
-          deletedCount = deleteRes.affected || dto.deletedIds.length;
-          statsNeedSync = true;
-        }
+        const deleteRes = await qRepo.delete({ id: In(dto.deletedIds), quizId });
+        deletedCount = deleteRes.affected ?? 0;
+        statsNeedSync = true;
       }
 
       // 2. Tạo mới các câu hỏi được thêm vào
@@ -338,7 +341,7 @@ export class QuestionsService {
           const cDto = dto.created[i];
           this.validateStatements(cDto.type, cDto.options);
           const optionsWithIds: QuestionOption[] = (cDto.options || []).map((opt, idx) => ({
-            id: opt.id || `opt-${Date.now()}-${i}-${idx}`,
+            id: opt.id || createId('opt'),
             text: opt.text,
             isCorrect: opt.isCorrect,
           }));
@@ -355,7 +358,7 @@ export class QuestionsService {
           }
 
           const entity = qRepo.create({
-            id: `q-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,
+            id: createId('q'),
             quizId,
             content: cDto.content,
             imageUrl: finalImageUrl,
@@ -402,7 +405,7 @@ export class QuestionsService {
 
           if (changes.options) {
             q.options = changes.options.map((opt, idx) => ({
-              id: opt.id || `opt-${Date.now()}-${idx}`,
+              id: opt.id || createId('opt'),
               text: opt.text,
               isCorrect: opt.isCorrect,
             }));
@@ -479,7 +482,6 @@ export class QuestionsService {
     let duplicateCount = 0;
     const questionsToInsert: QuestionEntity[] = [];
 
-    const now = Date.now();
     for (let i = 0; i < examQuestions.length; i++) {
       const q = examQuestions[i];
       const hash = getHash(q.content, q.type);
@@ -493,7 +495,7 @@ export class QuestionsService {
       savedCount++;
 
       const cloned = this.questionRepo.create({
-        id: `q-bank-${now}-${i}-${Math.random().toString(36).slice(2, 8)}`,
+        id: createId('q-bank'),
         teacherId,
         isBank: true,
         quizId: undefined,
@@ -588,7 +590,7 @@ export class QuestionsService {
     if (!this.rubricRepo || !question.essayRubric) return;
     try {
       const existing = await this.rubricRepo.findOneBy({ questionId: question.id });
-      const entity = existing ?? this.rubricRepo.create({ id: `rubric-${Date.now()}` });
+      const entity = existing ?? this.rubricRepo.create({ id: createId('rubric') });
       entity.questionId = question.id;
       entity.acceptedAnswers = question.essayRubric.acceptedAnswers || null;
       entity.criteria = question.essayRubric.criteria || [];

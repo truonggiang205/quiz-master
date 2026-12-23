@@ -28,6 +28,9 @@ export interface AttemptQuizSnapshot {
   showExplanation: boolean;
   /** True when at least one essay has no answer/rubric for automatic grading. */
   requiresManualEssayGrading?: boolean;
+  /** Display order for the student; absent on attempts started before shuffling was applied. */
+  shuffleQuestions?: boolean;
+  shuffleAnswers?: boolean;
   questions: AttemptQuestionSnapshot[];
 }
 

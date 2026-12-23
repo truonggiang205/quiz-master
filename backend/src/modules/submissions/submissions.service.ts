@@ -1,11 +1,10 @@
-import { Injectable, NotFoundException, BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Brackets, Repository } from 'typeorm';
 import {
   SubmissionEntity,
   QuizEntity,
   QuestionEntity,
-  QuestionType,
   StudentAnswer,
   UserEntity,
   QuizAttemptEntity,
@@ -15,12 +14,37 @@ import {
 import { SubmitQuizDto } from './dto/submit-quiz.dto.js';
 import { UploadService } from '../upload/upload.service.js';
 import { EssayRubricEntity } from '../grading/entities/essay-rubric.entity.js';
-import { gradeWithRubric } from '../grading/rubric/rubric-grader.js';
-import { DEFAULT_GRADING_CONFIG } from '../grading/grading.config.js';
+import { gradeAnswer, getEssayKey, hasDraftWork, normalizeDraft, summarizeAnswers } from './grading/answer-grader.js';
+import { canShuffleOptions, seededShuffle } from './grading/attempt-shuffle.js';
+import { createId } from '../../common/utils/id.util.js';
 import { isAnswerReleased, sanitizeStudentAnswerData } from '../../common/utils/submission-visibility.util.js';
 
+/** How long after the deadline a client's own submission is still accepted. */
+const SUBMIT_GRACE_MS = 60_000;
+/** The sweep waits longer than the grace period so it never races a client that is still uploading. */
+const SWEEP_DELAY_MS = 2 * SUBMIT_GRACE_MS;
+const SWEEP_INTERVAL_MS = 60_000;
+
+type SubmittingStudent = { id: string; name: string; email: string; avatar?: string | null };
+
 @Injectable()
-export class SubmissionsService {
+export class SubmissionsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(SubmissionsService.name);
+  private sweepTimer?: NodeJS.Timeout;
+  private sweeping = false;
+
+  onModuleInit() {
+    if (process.env.NODE_ENV === 'test') return;
+    // The first run also recovers papers that older versions expired without grading.
+    void this.collectOverdueAttempts(true);
+    this.sweepTimer = setInterval(() => void this.collectOverdueAttempts(), SWEEP_INTERVAL_MS);
+    this.sweepTimer.unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.sweepTimer);
+  }
+
   private maskAnswerForStudent(answer: StudentAnswer): any {
     return sanitizeStudentAnswerData(answer);
   }
@@ -37,7 +61,7 @@ export class SubmissionsService {
     const student = await this.userRepo.findOne({ where: { id: studentId }, relations: { classes: true } });
     const inClass = Boolean(quiz.classId && student?.classes?.some(cls => cls.id === quiz.classId));
     const assigned = Boolean(quiz.assignedStudentIds?.includes(studentId));
-    if (!inClass && !assigned) throw new UnauthorizedException('Bạn không được giao bài kiểm tra này');
+    if (!inClass && !assigned) throw new ForbiddenException('Bạn không được giao bài kiểm tra này');
   }
 
   private snapshotQuestions(questions: QuestionEntity[]): AttemptQuestionSnapshot[] {
@@ -48,10 +72,14 @@ export class SubmissionsService {
     }));
   }
 
-  private publicQuestions(snapshot: AttemptQuestionSnapshot[]) {
-    return snapshot.map(({ options, essayRubric: _rubric, explanation: _explanation, ...question }) => ({
-      ...question, options: options.map(({ isCorrect: _correct, ...option }) => option),
-    }));
+  /** Shuffling only affects what the student sees; snapshots keep the teacher's order. */
+  private publicQuestions(snapshot: AttemptQuizSnapshot, attemptId: string) {
+    const questions = snapshot.shuffleQuestions ? seededShuffle(snapshot.questions, attemptId) : snapshot.questions;
+    return questions.map(({ options, essayRubric: _rubric, explanation: _explanation, ...question }, index) => {
+      const visible = snapshot.shuffleAnswers && canShuffleOptions({ type: question.type, options })
+        ? seededShuffle(options, `${attemptId}:${question.id}`) : options;
+      return { ...question, order: index + 1, options: visible.map(({ isCorrect: _correct, ...option }) => option) };
+    });
   }
 
   private requiresManualEssayGrading(questions: AttemptQuestionSnapshot[]): boolean {
@@ -79,6 +107,7 @@ export class SubmissionsService {
       showCorrectAnswers: quiz.showCorrectAnswers,
       showExplanation: quiz.showExplanation,
       requiresManualEssayGrading, questions: snapshotQuestions,
+      shuffleQuestions: quiz.shuffleQuestions, shuffleAnswers: quiz.shuffleAnswers,
     };
   }
 
@@ -149,8 +178,9 @@ export class SubmissionsService {
       totalPoints: snapshot.totalPoints,
       answerReleaseAt: snapshot.requiresManualEssayGrading ? null : snapshot.answerReleaseAt,
       startedAt: attempt.startedAt,
-      expiresAt: attempt.expiresAt, attemptId: attempt.id, totalQuestions: snapshot.questions.length,
-      questions: this.publicQuestions(snapshot.questions), draftAnswers: attempt.draftAnswers || [],
+      expiresAt: attempt.expiresAt, serverNow: new Date().toISOString(),
+      attemptId: attempt.id, totalQuestions: snapshot.questions.length,
+      questions: this.publicQuestions(snapshot, attempt.id), draftAnswers: attempt.draftAnswers || [],
     };
   }
   constructor(
@@ -182,6 +212,14 @@ export class SubmissionsService {
       throw new NotFoundException('Không tìm thấy bài kiểm tra');
     }
 
+    // A paper whose time ran out while the student was away is collected first,
+    // so they land on its result instead of silently burning another attempt.
+    const overdue = await this.attemptRepo.findOne({ where: { quizId, studentId: student.id, status: 'IN_PROGRESS' as any } });
+    if (overdue && new Date(overdue.expiresAt) <= new Date()) {
+      const collected = await this.collectAttempt(overdue, quiz);
+      if (collected) return { quizId, attemptId: overdue.id, collectedSubmissionId: collected.id };
+    }
+
     await this.assertStudentCanAttempt(quiz, student.id);
     try {
       return await this.attemptRepo.manager.transaction(async manager => {
@@ -192,13 +230,14 @@ export class SubmissionsService {
       if (active && new Date(active.expiresAt) > now) {
         return { ...this.publicAttempt(active, quiz), studentId: student.id, studentName: student.name };
       }
-      if (active) { active.status = 'EXPIRED'; await attemptRepo.save(active); }
+      // Expired in the instant since the check above; the next call collects it.
+      if (active) throw new BadRequestException('Đã hết thời gian làm bài');
       const attempts = await attemptRepo.count({ where: { quizId, studentId: student.id } });
       if (attempts >= (quiz.totalAttempts || 1)) throw new BadRequestException('Bạn đã hết số lần làm bài cho phép');
       const questions = await manager.getRepository(QuestionEntity).find({ where: { quizId }, order: { order: 'ASC' } });
       const quizSnapshot = this.createAttemptSnapshot(quiz, questions);
       const expiresAt = new Date(Math.min(now.getTime() + quizSnapshot.durationMinutes * 60_000, quiz.endTime ? new Date(quiz.endTime).getTime() : Number.MAX_SAFE_INTEGER));
-      const attempt = attemptRepo.create({ id: `attempt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, quizId, studentId: student.id,
+      const attempt = attemptRepo.create({ id: createId('attempt'), quizId, studentId: student.id,
         attemptNumber: attempts + 1, status: 'IN_PROGRESS', questionSnapshot: quizSnapshot.questions, quizSnapshot, draftAnswers: [], startedAt: now.toISOString(), expiresAt: expiresAt.toISOString() });
       await attemptRepo.save(attempt);
       return { ...this.publicAttempt(attempt, quiz), studentId: student.id, studentName: student.name };
@@ -229,31 +268,21 @@ export class SubmissionsService {
       this.quizRepo.findOneBy({ id: quizId }),
       this.attemptRepo.findOneBy({ id: attemptId, quizId, studentId }),
     ]);
-    if (!quiz || !attempt) throw new UnauthorizedException('Attempt không hợp lệ');
+    if (!quiz || !attempt) throw new ForbiddenException('Attempt không hợp lệ');
     if (attempt.status !== 'IN_PROGRESS') throw new BadRequestException('Attempt này không còn khả dụng');
-    if (new Date(attempt.expiresAt) < new Date()) {
-      attempt.status = 'EXPIRED';
-      await this.attemptRepo.save(attempt);
-      throw new BadRequestException('Đã hết thời gian làm bài');
-    }
+    if (new Date(attempt.expiresAt) < new Date()) throw new BadRequestException('Đã hết thời gian làm bài');
     return this.publicAttempt(attempt, quiz);
   }
 
   async saveAttemptAnswers(quizId: string, attemptId: string, studentId: string, answers: any[]) {
-    const result = await this.attemptRepo.manager.transaction(async manager => {
+    return this.attemptRepo.manager.transaction(async manager => {
       const repo = manager.getRepository(QuizAttemptEntity);
       const attempt = await repo.createQueryBuilder('attempt').setLock('pessimistic_write')
         .where('attempt.id = :attemptId AND attempt.quizId = :quizId AND attempt.studentId = :studentId', { attemptId, quizId, studentId })
         .getOne();
-      if (!attempt) throw new UnauthorizedException('Attempt không hợp lệ');
+      if (!attempt) throw new ForbiddenException('Attempt không hợp lệ');
+      // An overdue attempt stays IN_PROGRESS here: collecting it grades the draft.
       if (attempt.status !== 'IN_PROGRESS' || new Date(attempt.expiresAt) < new Date()) {
-        // Returning normally commits the EXPIRED transition. Throwing here
-        // would roll it back with the draft transaction.
-        if (attempt.status === 'IN_PROGRESS') {
-          attempt.status = 'EXPIRED';
-          await repo.save(attempt);
-          return { expired: true as const };
-        }
         throw new BadRequestException('Attempt này không còn khả dụng');
       }
       const snapshot = attempt.quizSnapshot?.questions || attempt.questionSnapshot;
@@ -263,16 +292,14 @@ export class SubmissionsService {
       }
       attempt.draftAnswers = JSON.parse(JSON.stringify(answers));
       await repo.save(attempt);
-      return { expired: false as const, attemptId: attempt.id, answers: attempt.draftAnswers };
+      return { attemptId: attempt.id, answers: attempt.draftAnswers };
     });
-    if (result.expired) throw new BadRequestException('Attempt này không còn khả dụng');
-    return { attemptId: result.attemptId, answers: result.answers };
   }
 
   async submitQuiz(
     quizId: string,
     dto: SubmitQuizDto,
-    student: { id: string; name: string; email: string; avatar?: string },
+    student: SubmittingStudent,
   ) {
     const quiz = await this.quizRepo.findOneBy({ id: quizId });
     if (!quiz) {
@@ -280,295 +307,198 @@ export class SubmissionsService {
     }
 
     const attempt = await this.attemptRepo.findOneBy({ id: dto.attemptId, quizId, studentId: student.id });
-    if (!attempt) throw new UnauthorizedException('Attempt không hợp lệ');
-    if (attempt.status !== 'IN_PROGRESS') throw new BadRequestException('Attempt này đã được nộp hoặc không còn hiệu lực');
-    const now = new Date();
-    if (new Date(attempt.expiresAt) < now) {
-      attempt.status = 'EXPIRED';
-      await this.attemptRepo.save(attempt);
-      throw new BadRequestException('Đã hết thời gian làm bài');
+    if (!attempt) throw new ForbiddenException('Attempt không hợp lệ');
+    // Retrying after a lost response returns the stored result instead of an error.
+    if (attempt.submissionId) {
+      const existing = await this.submissionRepo.findOneBy({ id: attempt.submissionId });
+      if (existing) return this.presentSubmission(existing, attempt, quiz);
     }
-    const attemptSnapshot = this.getAttemptSnapshot(attempt, quiz);
-    const quizQuestions = attemptSnapshot.questions;
+    if (attempt.status === 'SUBMITTED') throw new BadRequestException('Attempt này đã được nộp hoặc không còn hiệu lực');
 
+    // Too late to trust the client's answers: grade what the server had saved
+    // before the deadline rather than losing the paper.
+    if (Date.now() > new Date(attempt.expiresAt).getTime() + SUBMIT_GRACE_MS) {
+      return this.presentSubmission(await this.gradeDraft(attempt, quiz, student), attempt, quiz);
+    }
+
+    const { questions } = this.getAttemptSnapshot(attempt, quiz);
     const statementResponses = (dto.answers || []).filter(answer => answer.statementAnswers !== undefined);
-    if (statementResponses.some(answer => !quizQuestions.some(question => question.id === answer.questionId && question.type === 'MULTIPLE_TRUE_FALSE') ||
+    if (statementResponses.some(answer => !questions.some(question => question.id === answer.questionId && question.type === 'MULTIPLE_TRUE_FALSE') ||
         dto.answers.filter(item => item.questionId === answer.questionId).length !== 1) ||
         new Set(statementResponses.map(answer => answer.questionId)).size !== statementResponses.length) {
       throw new BadRequestException('Câu hỏi nhận định không hợp lệ hoặc bị trùng');
     }
 
-    const answers: StudentAnswer[] = [];
+    const saved = await this.gradeAndStore(attempt, quiz, student, dto.answers || [], {
+      status: 'SUBMITTED', submittedAt: new Date().toISOString(), timeUsedSeconds: dto.timeUsedSeconds || 0,
+    });
+    return this.presentSubmission(saved, attempt, quiz);
+  }
 
-    let totalScore = 0;
-    let correctCount = 0;
-    let wrongCount = 0;
-    let unansweredCount = 0;
+  private gradeDraft(attempt: QuizAttemptEntity, quiz: QuizEntity, student: SubmittingStudent) {
+    const answers = normalizeDraft(attempt.draftAnswers, this.getAttemptSnapshot(attempt, quiz).questions);
+    return this.gradeAndStore(attempt, quiz, student, answers, {
+      status: 'EXPIRED',
+      submittedAt: attempt.expiresAt,
+      timeUsedSeconds: Math.max(0, Math.round((new Date(attempt.expiresAt).getTime() - new Date(attempt.startedAt).getTime()) / 1000)) || 0,
+    });
+  }
 
-    for (const q of quizQuestions) {
-      const studentAns = (dto.answers || []).find((a) => a.questionId === q.id);
-      const selected = studentAns ? studentAns.selectedOptionIds || [] : [];
-      let essayImageUrl = studentAns ? studentAns.essayImageUrl : undefined;
-      let essayText = studentAns ? studentAns.essayText : undefined;
+  /** Grades an overdue attempt from its draft. Returns null when the student left it blank. */
+  private async collectAttempt(attempt: QuizAttemptEntity, quiz: QuizEntity): Promise<SubmissionEntity | null> {
+    const student = hasDraftWork(attempt.draftAnswers) ? await this.userRepo.findOneBy({ id: attempt.studentId }) : null;
+    if (!student) {
+      await this.attemptRepo.update({ id: attempt.id, status: 'IN_PROGRESS' as any }, { status: 'EXPIRED' });
+      return null;
+    }
+    return this.gradeDraft(attempt, quiz, student);
+  }
 
-      if (q.type === 'MULTIPLE_TRUE_FALSE') {
-        const statements = q.options || [];
-        const submitted = studentAns?.statementAnswers || [];
-        const validIds = new Set(statements.map(statement => statement.id));
-        if (submitted.some(item => !validIds.has(item.statementId)) ||
-            new Set(submitted.map(item => item.statementId)).size !== submitted.length) {
-          throw new BadRequestException('Nhận định không hợp lệ hoặc bị trùng');
-        }
-        const statementAnswers = statements.map(statement => {
-          const answer = submitted.find(item => item.statementId === statement.id)?.answer ?? null;
-          return { statementId: statement.id, text: statement.text, answer,
-            correctAnswer: statement.isCorrect === true,
-            isCorrect: answer !== null && answer === statement.isCorrect };
-        });
-        const correct = statementAnswers.filter(item => item.isCorrect).length;
-        const scoreAwarded = statements.length ? Math.round((Number(q.points) || 0) * correct / statements.length) : 0;
-        totalScore += scoreAwarded;
-        if (submitted.length === 0) unansweredCount++;
-        else if (correct === statements.length) correctCount++;
-        else wrongCount++;
-        answers.push({ questionId: q.id, statementAnswers, scoreAwarded,
-          isCorrect: correct === statements.length && statements.length > 0 });
-        continue;
-      }
-
-      if (q.type === 'ESSAY') {
-        if (essayImageUrl) {
-          const urls = essayImageUrl.split('|||');
-          const uploadedUrls = [];
-          for (let url of urls) {
-            if (url.startsWith('data:image/')) {
-              try {
-                const folder = this.getSubmissionFolder(quiz);
-                const uploadResult = await this.uploadService.uploadBase64(url, folder);
-                uploadedUrls.push(uploadResult.secure_url || uploadResult.url);
-              } catch (e) {
-                console.error('Lỗi khi tải ảnh tự luận lên Cloudinary:', e);
-                uploadedUrls.push(url); // fallback
-              }
-            } else {
-              uploadedUrls.push(url);
-            }
-          }
-          essayImageUrl = uploadedUrls.join('|||');
-        }
-
-        // Kiểm tra xem giáo viên đã điền đáp án chấm tự luận hay chưa
-        let rubric = q.essayRubric;
-        if (!rubric) {
+  /**
+   * Collects papers of students who never came back after their time ran out.
+   * Safe to run on several instances: gradeAndStore locks the attempt.
+   */
+  async collectOverdueAttempts(includeExpired = false): Promise<number> {
+    if (this.sweeping) return 0;
+    this.sweeping = true;
+    let collected = 0;
+    try {
+      const cutoff = new Date(Date.now() - SWEEP_DELAY_MS).toISOString();
+      for (let lastId = ''; ;) {
+        const batch = await this.attemptRepo.createQueryBuilder('attempt')
+          .where('attempt.id > :lastId AND attempt.submissionId IS NULL AND attempt.expiresAt < :cutoff', { lastId, cutoff })
+          .andWhere(new Brackets(where => {
+            where.where('attempt.status = :open', { open: 'IN_PROGRESS' });
+            if (includeExpired) where.orWhere('attempt.status = :expired', { expired: 'EXPIRED' });
+          }))
+          .orderBy('attempt.id', 'ASC').take(50).getMany();
+        if (!batch.length) break;
+        lastId = batch[batch.length - 1].id;
+        for (const attempt of batch) {
           try {
-            const stored = await this.rubricRepo.findOneBy({ questionId: q.id });
-            if (stored) {
-              rubric = {
-                acceptedAnswers: stored.acceptedAnswers || [],
-                criteria: stored.criteria || [],
-                totalScore: stored.totalScore || Number(q.points) || 100,
-              };
-            }
-          } catch (e) {
-            // ignore
+            const quiz = await this.quizRepo.findOneBy({ id: attempt.quizId });
+            if (quiz && await this.collectAttempt(attempt, quiz)) collected++;
+          } catch (error) {
+            this.logger.error(`Không thu được bài của lượt làm ${attempt.id}`, error instanceof Error ? error.stack : String(error));
           }
         }
+      }
+      if (collected) this.logger.log(`Đã tự động thu ${collected} bài hết giờ`);
+    } catch (error) {
+      this.logger.error('Lỗi khi quét bài hết giờ', error instanceof Error ? error.stack : String(error));
+    } finally {
+      this.sweeping = false;
+    }
+    return collected;
+  }
 
-        const acceptedAnswers: string[] = [];
-        if (Array.isArray(rubric?.acceptedAnswers)) {
-          acceptedAnswers.push(
-            ...rubric.acceptedAnswers
-              .filter((a: any) => typeof a === 'string' && a.trim().length > 0)
-              .map((a: string) => a.trim())
-          );
-        }
-
-        // Đồng thời kiểm tra nếu giáo viên nhập đáp án đúng trong options
-        if (Array.isArray(q.options)) {
-          const correctOpts = q.options.filter(o => o.isCorrect && o.text?.trim().length > 0);
-          for (const opt of correctOpts) {
-            const trimmed = opt.text.trim();
-            if (!acceptedAnswers.includes(trimmed)) {
-              acceptedAnswers.push(trimmed);
-            }
-          }
-        }
-
-        const criteria = Array.isArray(rubric?.criteria)
-          ? rubric.criteria.filter((c: any) => Array.isArray(c.keywords) && c.keywords.length > 0)
-          : [];
-
-        const hasTeacherAnswer = acceptedAnswers.length > 0 || criteria.length > 0;
-
-        if (hasTeacherAnswer) {
-          // Giáo viên đã điền đáp án -> TỰ ĐỘNG CHẤM (Auto-grade)
-          const studentText = (essayText || '').trim();
-          const questionPoints = Number(q.points) || (Number(q.score) ? Math.round(Number(q.score) * 100) : 100);
-
-          if (!studentText) {
-            // Học sinh không nhập văn bản trả lời
-            wrongCount++;
-            answers.push({
-              questionId: q.id,
-              essayImageUrl,
-              essayText,
-              isCorrect: false,
-              scoreAwarded: 0,
-            });
-          } else {
-            const gradeResult = gradeWithRubric(
-              {
-                questionId: q.id,
-                submissionId: '',
-                studentAnswer: studentText,
-                rubric: {
-                  questionId: q.id,
-                  acceptedAnswers,
-                  criteria,
-                  totalScore: questionPoints,
-                },
-              },
-              DEFAULT_GRADING_CONFIG,
-            );
-
-            const scoreAwarded = Math.min(questionPoints, Math.max(0, Math.round(gradeResult.score)));
-            if (scoreAwarded > 0) {
-              correctCount++;
-              totalScore += scoreAwarded;
-              answers.push({
-                questionId: q.id,
-                essayImageUrl,
-                essayText,
-                isCorrect: true,
-                scoreAwarded,
-              });
-            } else {
-              wrongCount++;
-              answers.push({
-                questionId: q.id,
-                essayImageUrl,
-                essayText,
-                isCorrect: false,
-                scoreAwarded: 0,
-              });
-            }
-          }
-        } else {
-          // Giáo viên KHÔNG điền đáp án -> KHÔNG tự động chấm, chờ giáo viên chấm thủ công
-          answers.push({
-            questionId: q.id,
-            essayImageUrl,
-            essayText,
-            isCorrect: undefined, // Pending manual grading
-            scoreAwarded: 0,
-          });
-        }
+  private async uploadEssayImages(essayImageUrl: string, quiz: QuizEntity): Promise<string> {
+    const urls: string[] = [];
+    for (const url of essayImageUrl.split('|||')) {
+      if (!url.startsWith('data:image/')) {
+        urls.push(url);
         continue;
       }
-
-      if (selected.length === 0) {
-        unansweredCount++;
-        answers.push({
-          questionId: q.id,
-          selectedOptionIds: [],
-          isCorrect: false,
-          scoreAwarded: 0,
-        });
-        continue;
-      }
-
-      const correctOptionIds = (q.options || [])
-        .filter((opt) => opt.isCorrect)
-        .map((opt) => opt.id);
-
-      const isExactMatch =
-        correctOptionIds.length === selected.length &&
-        correctOptionIds.every((id) => selected.includes(id));
-
-      if (isExactMatch) {
-        correctCount++;
-        const scoreAwarded = Number(q.points) || 0;
-        totalScore += scoreAwarded;
-        answers.push({
-          questionId: q.id,
-          selectedOptionIds: selected,
-          isCorrect: true,
-          scoreAwarded,
-        });
-      } else {
-        wrongCount++;
-        answers.push({
-          questionId: q.id,
-          selectedOptionIds: selected,
-          isCorrect: false,
-          scoreAwarded: 0,
-        });
+      try {
+        const uploaded = await this.uploadService.uploadBase64(url, this.getSubmissionFolder(quiz));
+        urls.push(uploaded.secure_url || uploaded.url);
+      } catch (error) {
+        console.error('Lỗi khi tải ảnh tự luận lên Cloudinary:', error);
+        urls.push(url); // Keep the image inline rather than losing the student's work.
       }
     }
+    return urls.join('|||');
+  }
 
-    const maxScore = attemptSnapshot.totalPoints || quizQuestions.reduce((sum, q) => sum + (Number(q.points) || 0), 0) || 1000;
-    const percentage = maxScore > 0 ? Number(((totalScore / maxScore) * 100).toFixed(1)) : 0;
-    const scaledScore = totalScore; // store raw points
+  /** Older questions keep their rubric only in essay_rubrics. */
+  private async resolveEssayRubric(questionId: string, essayRubric: any) {
+    if (essayRubric) return essayRubric;
+    try {
+      const stored = await this.rubricRepo.findOneBy({ questionId });
+      return stored ? { acceptedAnswers: stored.acceptedAnswers || [], criteria: stored.criteria || [], totalScore: stored.totalScore } : null;
+    } catch {
+      return null;
+    }
+  }
 
+  private async gradeAndStore(
+    attempt: QuizAttemptEntity,
+    quiz: QuizEntity,
+    student: SubmittingStudent,
+    responses: SubmitQuizDto['answers'],
+    outcome: { status: 'SUBMITTED' | 'EXPIRED'; submittedAt: string; timeUsedSeconds: number },
+  ): Promise<SubmissionEntity> {
+    const snapshot = this.getAttemptSnapshot(attempt, quiz);
+    const answers: StudentAnswer[] = [];
+    for (const question of snapshot.questions) {
+      const response = responses.find(answer => answer.questionId === question.id);
+      const isEssay = question.type === 'ESSAY';
+      const essayRubric = isEssay ? await this.resolveEssayRubric(question.id, question.essayRubric) : question.essayRubric;
+      const essayImageUrl = isEssay && response?.essayImageUrl
+        ? await this.uploadEssayImages(response.essayImageUrl, quiz) : response?.essayImageUrl;
+      answers.push({
+        questionId: question.id,
+        ...(isEssay ? { essayImageUrl, essayText: response?.essayText }
+          : question.type === 'MULTIPLE_TRUE_FALSE' ? {} : { selectedOptionIds: response?.selectedOptionIds || [] }),
+        ...gradeAnswer({ ...question, essayRubric }, response || {}),
+        questionType: question.type, questionContent: question.content, questionImageUrl: question.imageUrl,
+        questionPoints: question.points, questionMaxScore: question.points, questionOptions: question.options,
+        questionExplanation: question.explanation, questionEssayRubric: question.essayRubric,
+      });
+    }
+
+    const maxScore = snapshot.totalPoints || snapshot.questions.reduce((sum, q) => sum + (Number(q.points) || 0), 0) || 1000;
     const submission = this.submissionRepo.create({
-      id: `sub-${Date.now()}`,
-      quizId,
-      quizTitle: attemptSnapshot.quizTitle,
+      id: createId('sub'),
+      quizId: quiz.id,
+      quizTitle: snapshot.quizTitle,
       studentId: student.id,
       studentName: student.name,
       studentEmail: student.email,
       studentAvatar: student.avatar || null,
-      score: scaledScore,
-      maxScore: maxScore,
-      percentage,
-      correctCount,
-      wrongCount,
-      unansweredCount,
-      timeUsedSeconds: dto.timeUsedSeconds || 0,
-      answers: answers.map(answer => {
-        const question = quizQuestions.find(q => q.id === answer.questionId)!;
-        return { ...answer, questionType: question.type, questionContent: question.content, questionImageUrl: question.imageUrl,
-          questionPoints: question.points, questionMaxScore: question.points, questionOptions: question.options,
-          questionExplanation: question.explanation, questionEssayRubric: question.essayRubric };
-      }),
-      submittedAt: new Date().toISOString(),
+      maxScore,
+      ...summarizeAnswers(answers, maxScore),
+      timeUsedSeconds: outcome.timeUsedSeconds,
+      answers,
+      submittedAt: outcome.submittedAt,
     });
 
-    const saved = await this.submissionRepo.manager.transaction(async manager => {
-      const lockedAttempt = await manager.getRepository(QuizAttemptEntity).createQueryBuilder('attempt').setLock('pessimistic_write')
+    return this.submissionRepo.manager.transaction(async manager => {
+      const attempts = manager.getRepository(QuizAttemptEntity);
+      const submissions = manager.getRepository(SubmissionEntity);
+      const locked = await attempts.createQueryBuilder('attempt').setLock('pessimistic_write')
         .where('attempt.id = :id', { id: attempt.id }).getOne();
-      if (!lockedAttempt || lockedAttempt.studentId !== student.id || lockedAttempt.status !== 'IN_PROGRESS') {
-        throw new BadRequestException('Attempt này đã được nộp hoặc không còn hiệu lực');
-      }
-      if (new Date(lockedAttempt.expiresAt) < new Date()) {
-        lockedAttempt.status = 'EXPIRED';
-        await manager.getRepository(QuizAttemptEntity).save(lockedAttempt);
-        return null;
-      }
-      const result = await manager.getRepository(SubmissionEntity).save(submission);
-      lockedAttempt.status = 'SUBMITTED';
-      lockedAttempt.submittedAt = result.submittedAt;
-      lockedAttempt.submissionId = result.id;
-      await manager.getRepository(QuizAttemptEntity).save(lockedAttempt);
+      if (!locked || locked.studentId !== student.id) throw new BadRequestException('Attempt này không còn hiệu lực');
+      // A concurrent request or the sweep got here first: one attempt, one submission.
+      if (locked.submissionId) return submissions.findOneByOrFail({ id: locked.submissionId });
+      if (locked.status === 'SUBMITTED') throw new BadRequestException('Attempt này đã được nộp hoặc không còn hiệu lực');
+      const result = await submissions.save(submission);
+      locked.status = outcome.status;
+      locked.submittedAt = result.submittedAt;
+      locked.submissionId = result.id;
+      await attempts.save(locked);
       return result;
     });
-    if (!saved) throw new BadRequestException('Đã hết thời gian làm bài');
-    const visibility = this.getSubmissionVisibility(attemptSnapshot, quiz, saved, false);
-    const hiddenScore = visibility.canViewScore ? {} : {
-      score: undefined, maxScore: undefined, percentage: undefined,
-      correctCount: undefined, wrongCount: undefined, unansweredCount: undefined,
+  }
+
+  private presentSubmission(saved: SubmissionEntity, attempt: QuizAttemptEntity, quiz: QuizEntity) {
+    const visibility = this.getSubmissionVisibility(this.getAttemptSnapshot(attempt, quiz), quiz, saved, false);
+    // Tells the student that the saved draft was graded, not a manual submission.
+    const collectedAfterDeadline = saved.submittedAt === attempt.expiresAt;
+    const result = {
+      ...saved,
+      ...(visibility.canViewScore ? {} : {
+        score: undefined, maxScore: undefined, percentage: undefined,
+        correctCount: undefined, wrongCount: undefined, unansweredCount: undefined,
+      }),
+      canViewScore: visibility.canViewScore,
+      collectedAfterDeadline,
     };
-    if (!visibility.canViewAnswers) return {
-      ...saved, ...hiddenScore, canViewScore: visibility.canViewScore,
-      answers: saved.answers.map(answer => this.maskAnswerForStudent(answer)),
-    };
+    if (!visibility.canViewAnswers) return { ...result, answers: saved.answers.map(answer => this.maskAnswerForStudent(answer)) };
     if (!visibility.canViewExplanation) {
-      return {
-        ...saved, ...hiddenScore, canViewScore: visibility.canViewScore,
-        answers: saved.answers.map(({ questionExplanation: _explanation, ...answer }) => answer),
-      };
+      return { ...result, answers: saved.answers.map(({ questionExplanation: _explanation, ...answer }) => answer) };
     }
-    return { ...saved, ...hiddenScore, canViewScore: visibility.canViewScore };
+    return result;
   }
 
   async getSubmissionById(id: string, userRole?: string, userId?: string) {
@@ -579,10 +509,10 @@ export class SubmissionsService {
 
     const quiz = await this.quizRepo.findOneBy({ id: sub.quizId });
     if (userRole === 'TEACHER' && quiz?.teacherId !== userId) {
-      throw new UnauthorizedException('Bạn không có quyền xem bài nộp này');
+      throw new ForbiddenException('Bạn không có quyền xem bài nộp này');
     }
     if (userRole !== 'TEACHER' && userRole !== 'ADMIN' && sub.studentId !== userId) {
-      throw new UnauthorizedException('Bạn không có quyền xem bài nộp này');
+      throw new ForbiddenException('Bạn không có quyền xem bài nộp này');
     }
 
     const isTeacher = userRole === 'TEACHER' || userRole === 'ADMIN';
@@ -643,7 +573,7 @@ export class SubmissionsService {
     if (!quiz) {
       throw new NotFoundException('Không tìm thấy bài kiểm tra');
     }
-    if (userRole === 'TEACHER' && quiz.teacherId !== userId) throw new UnauthorizedException('Bạn không có quyền xem kết quả bài kiểm tra này');
+    if (userRole === 'TEACHER' && quiz.teacherId !== userId) throw new ForbiddenException('Bạn không có quyền xem kết quả bài kiểm tra này');
 
     const submissions = await this.submissionRepo.find({
       where: { quizId },
@@ -691,9 +621,13 @@ export class SubmissionsService {
 
     const highestScore = totalSubmissions > 0 ? Math.max(...submissions.map((s) => Number(s.score))) : 0;
     const lowestScore = totalSubmissions > 0 ? Math.min(...submissions.map((s) => Number(s.score))) : 0;
-    const passedCount = submissions.filter((s) => Number(s.score) >= 5.0).length;
+    const passedCount = submissions.filter((s) => Number(s.percentage) >= 50).length;
     const passRate =
       totalSubmissions > 0 ? Number(((passedCount / totalSubmissions) * 100).toFixed(1)) : 0;
+
+    const submittedStudents = new Set(submissions.map((s) => s.studentId)).size;
+    const expectedStudents = submittedStudents + unsubmittedStudents.length;
+    const completionRate = expectedStudents > 0 ? Number(((submittedStudents / expectedStudents) * 100).toFixed(1)) : 0;
 
     return {
       quiz,
@@ -703,6 +637,7 @@ export class SubmissionsService {
         highestScore,
         lowestScore,
         passRate,
+        completionRate,
       },
       submissions: userRole === 'TEACHER' || userRole === 'ADMIN' ? submissions : submissions.map(sub => ({
         ...sub, answers: sub.answers.map(answer => this.maskAnswerForStudent(answer)),
@@ -760,10 +695,8 @@ export class SubmissionsService {
     // Verify teacher owns the quiz
     const quiz = await this.quizRepo.findOneBy({ id: sub.quizId });
     if (!quiz || quiz.teacherId !== teacherId) {
-      throw new UnauthorizedException('Bạn không có quyền chấm bài nộp này');
+      throw new ForbiddenException('Bạn không có quyền chấm bài nộp này');
     }
-
-    let totalRawScore = 0;
 
     // Update answers
     sub.answers = sub.answers.map(ans => {
@@ -776,154 +709,106 @@ export class SubmissionsService {
         ans.isManuallyGraded = true;
       }
 
-      totalRawScore += Number(ans.scoreAwarded) || 0;
       return ans;
     });
 
-    sub.correctCount = sub.answers.filter(a => a.isCorrect === true).length;
-    sub.wrongCount = sub.answers.filter(a => a.isCorrect === false).length;
-
-    const maxScore = Number(sub.maxScore) || quiz.totalPoints || 1000;
-    const percentage = maxScore > 0 ? Number(((totalRawScore / maxScore) * 100).toFixed(1)) : 0;
-    const scaledScore = totalRawScore;
-
-    sub.score = scaledScore;
-    sub.percentage = percentage;
-    
+    Object.assign(sub, summarizeAnswers(sub.answers, Number(sub.maxScore) || quiz.totalPoints || 1000));
     return await this.submissionRepo.save(sub);
   }
 
   /**
-   * Tự động chấm lại toàn bộ câu hỏi tự luận theo đáp án/rubric hiện tại của giáo viên
+   * Chấm lại các bài đã nộp theo đáp án hiện tại của đề. Chỉ chạy khi giáo viên
+   * yêu cầu; điểm tối đa của câu, câu chấm tay và nội dung bài làm được giữ nguyên.
    */
-  async regradeQuizEssays(quizId: string, userId: string, userRole?: string) {
+  async regradeQuiz(quizId: string, userId: string, userRole?: string) {
     const quiz = await this.quizRepo.findOneBy({ id: quizId });
     if (!quiz) {
       throw new NotFoundException('Không tìm thấy bài kiểm tra');
     }
-    if (userRole !== 'ADMIN' && quiz.teacherId !== userId) throw new UnauthorizedException('Bạn không có quyền chấm lại bài này');
+    if (userRole !== 'ADMIN' && quiz.teacherId !== userId) throw new ForbiddenException('Bạn không có quyền chấm lại bài này');
 
-    const quizQuestions = await this.questionRepo.find({
-      where: { quizId, type: 'ESSAY' as QuestionType },
-    });
-
-    if (!quizQuestions.length) {
-      return { regradedCount: 0, message: 'Bài thi không có câu hỏi tự luận' };
+    const live = new Map<string, QuestionEntity>();
+    for (const question of await this.questionRepo.find({ where: { quizId } })) {
+      if (question.type === 'ESSAY') question.essayRubric = await this.resolveEssayRubric(question.id, question.essayRubric);
+      live.set(question.id, question);
     }
 
-    const submissions = await this.submissionRepo.find({ where: { quizId } });
-    if (!submissions.length) {
-      return { regradedCount: 0, message: 'Chưa có bài nộp nào' };
-    }
+    // Students still working started with the old key, so correct theirs first.
+    await this.refreshOpenAttemptKeys(quizId, live);
 
+    const ids = await this.submissionRepo.find({ where: { quizId }, select: { id: true } });
     let regradedCount = 0;
-
-    for (const sub of submissions) {
-      if (!Array.isArray(sub.answers)) continue;
-      let subUpdated = false;
-
-      for (const ans of sub.answers) {
-        const q = quizQuestions.find((ques) => ques.id === ans.questionId);
-        const isSnapshotEssay = ans.questionType === 'ESSAY';
-        if (!isSnapshotEssay && (!q || q.type !== 'ESSAY')) continue;
-
-        // Bỏ qua nếu giáo viên đã chấm thủ công
-        if (ans.isManuallyGraded) continue;
-
-        // Snapshot-backed submissions must be regraded from the rubric frozen
-        // at submit time. This fixes grading-engine defects without letting a
-        // later live-question edit rewrite a student's original assessment.
-        let rubric = ans.questionEssayRubric || q?.essayRubric;
-        if (!rubric) {
-          try {
-            const stored = q ? await this.rubricRepo.findOneBy({ questionId: q.id }) : null;
-            if (stored) {
-              rubric = {
-                acceptedAnswers: stored.acceptedAnswers || [],
-                criteria: stored.criteria || [],
-                totalScore: stored.totalScore || Number(ans.questionPoints) || Number(q?.points) || 100,
-              };
-            }
-          } catch (e) {}
-        }
-
-        const acceptedAnswers: string[] = [];
-        if (Array.isArray(rubric?.acceptedAnswers)) {
-          acceptedAnswers.push(
-            ...rubric.acceptedAnswers
-              .filter((a: any) => typeof a === 'string' && a.trim().length > 0)
-              .map((a: string) => a.trim()),
-          );
-        }
-
-        const questionOptions = ans.questionOptions || q?.options || [];
-        if (Array.isArray(questionOptions)) {
-          const correctOpts = questionOptions.filter((o) => o.isCorrect && o.text?.trim().length > 0);
-          for (const opt of correctOpts) {
-            const trimmed = opt.text.trim();
-            if (!acceptedAnswers.includes(trimmed)) {
-              acceptedAnswers.push(trimmed);
-            }
-          }
-        }
-
-        const criteria = Array.isArray(rubric?.criteria)
-          ? rubric.criteria.filter((c: any) => Array.isArray(c.keywords) && c.keywords.length > 0)
-          : [];
-
-        const hasTeacherAnswer = acceptedAnswers.length > 0 || criteria.length > 0;
-        if (!hasTeacherAnswer) continue;
-
-        const studentText = (ans.essayText || '').trim();
-        const questionPoints = Number(ans.questionPoints)
-          || Number(q?.points)
-          || (Number(q?.score) ? Math.round(Number(q?.score) * 100) : 100);
-
-        if (!studentText) {
-          ans.scoreAwarded = 0;
-          ans.isCorrect = false;
-          subUpdated = true;
-        } else {
-          const gradeResult = gradeWithRubric(
-            {
-              questionId: ans.questionId,
-              submissionId: sub.id,
-              studentAnswer: studentText,
-              rubric: {
-                questionId: ans.questionId,
-                acceptedAnswers,
-                criteria,
-                totalScore: questionPoints,
-              },
-            },
-            DEFAULT_GRADING_CONFIG,
-          );
-
-          const scoreAwarded = Math.min(questionPoints, Math.max(0, Math.round(gradeResult.score)));
-          ans.scoreAwarded = scoreAwarded;
-          ans.isCorrect = scoreAwarded > 0;
-          subUpdated = true;
-        }
-      }
-
-      if (subUpdated) {
-        let totalRawScore = 0;
-        for (const a of sub.answers) {
-          totalRawScore += Number(a.scoreAwarded) || 0;
-        }
-        sub.correctCount = sub.answers.filter((a) => a.isCorrect === true).length;
-        sub.wrongCount = sub.answers.filter((a) => a.isCorrect === false).length;
-        sub.score = totalRawScore;
-        const maxScore = sub.maxScore || 1000;
-        sub.percentage = maxScore > 0 ? Number(((totalRawScore / maxScore) * 100).toFixed(1)) : 0;
-        await this.submissionRepo.save(sub);
+    let changedCount = 0;
+    for (const { id } of ids) {
+      await this.submissionRepo.manager.transaction(async manager => {
+        const repo = manager.getRepository(SubmissionEntity);
+        const sub = await repo.createQueryBuilder('sub').setLock('pessimistic_write').where('sub.id = :id', { id }).getOne();
+        if (!sub || !Array.isArray(sub.answers)) return;
+        const previousScore = Number(sub.score);
+        sub.answers = sub.answers.map(answer => this.regradeAnswer(answer, live.get(answer.questionId)));
+        Object.assign(sub, summarizeAnswers(sub.answers, Number(sub.maxScore) || quiz.totalPoints || 1000));
+        await repo.save(sub);
         regradedCount++;
-      }
+        if (sub.score !== previousScore) changedCount++;
+      });
     }
 
     return {
       regradedCount,
-      message: `Đã tự động chấm lại ${regradedCount} bài nộp tự luận`,
+      changedCount,
+      message: regradedCount
+        ? `Đã chấm lại ${regradedCount} bài nộp, ${changedCount} bài thay đổi điểm`
+        : 'Chưa có bài nộp nào',
     };
+  }
+
+  private regradeAnswer(answer: StudentAnswer, question?: QuestionEntity): StudentAnswer {
+    if (!question || answer.isManuallyGraded) return answer;
+    // A question converted to another type cannot be marked against the old response.
+    if (answer.questionType && answer.questionType !== question.type) return answer;
+    if (question.type === 'ESSAY' && !getEssayKey(question)) return answer;
+
+    const statementAnswers = answer.statementAnswers
+      ?.filter(item => item.answer !== null && question.options.some(option => option.id === item.statementId))
+      .map(({ statementId, answer: value }) => ({ statementId, answer: value }));
+    return {
+      ...answer,
+      ...gradeAnswer(
+        { ...question, points: Number(answer.questionPoints) || question.points },
+        { selectedOptionIds: answer.selectedOptionIds, essayText: answer.essayText, statementAnswers },
+      ),
+      // Results show the key stored with the answer, so it has to match the new score.
+      ...(answer.questionContent ? {
+        questionOptions: question.options, questionEssayRubric: question.essayRubric, questionExplanation: question.explanation || '',
+      } : {}),
+    };
+  }
+
+  /** Only the marking key changes: content, options, points and order stay as the student sees them. */
+  private async refreshOpenAttemptKeys(quizId: string, live: Map<string, QuestionEntity>) {
+    const open = await this.attemptRepo.find({ where: { quizId, status: 'IN_PROGRESS' as any }, select: { id: true } });
+    for (const { id } of open) {
+      await this.attemptRepo.manager.transaction(async manager => {
+        const repo = manager.getRepository(QuizAttemptEntity);
+        const attempt = await repo.createQueryBuilder('attempt').setLock('pessimistic_write').where('attempt.id = :id', { id }).getOne();
+        if (!attempt || attempt.submissionId) return;
+        const questions = (attempt.quizSnapshot?.questions || attempt.questionSnapshot).map(snapshot => {
+          const question = live.get(snapshot.id);
+          if (!question || question.type !== snapshot.type) return snapshot;
+          const correct = new Map(question.options.map(option => [option.id, option.isCorrect]));
+          return {
+            ...snapshot, essayRubric: question.essayRubric, explanation: question.explanation || '',
+            options: snapshot.options.map(option => correct.has(option.id) ? { ...option, isCorrect: correct.get(option.id) } : option),
+          };
+        });
+        attempt.questionSnapshot = questions;
+        if (attempt.quizSnapshot) {
+          attempt.quizSnapshot = {
+            ...attempt.quizSnapshot, questions, requiresManualEssayGrading: this.requiresManualEssayGrading(questions),
+          };
+        }
+        await repo.save(attempt);
+      });
+    }
   }
 }

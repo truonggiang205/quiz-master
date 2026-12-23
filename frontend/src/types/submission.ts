@@ -44,6 +44,7 @@ export interface Submission {
   answers: StudentAnswer[];
   isAnswerReleased?: boolean;
   canViewScore?: boolean;
+  collectedAfterDeadline?: boolean;
   canViewCorrectAnswers?: boolean;
   canViewExplanation?: boolean;
   answerReleaseAt?: string | null;
@@ -60,6 +61,7 @@ export interface QuizResultsResponse {
     highestScore: number;
     lowestScore: number;
     completionRate: number;
+    passRate: number;
   };
   submissions: Submission[];
   unsubmittedStudents: {

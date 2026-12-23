@@ -4,6 +4,7 @@ import { UserEntity } from '../../entities/user.entity.js';
 import { QuizEntity } from '../../entities/quiz.entity.js';
 import { SubmissionEntity } from '../../entities/submission.entity.js';
 import { QuestionEntity } from '../../entities/question.entity.js';
+import { QuizzesModule } from '../quizzes/quizzes.module.js';
 import { AdminUsersController } from './admin-users.controller.js';
 import { AdminUsersService } from './admin-users.service.js';
 import { AdminAnalyticsController } from './admin-analytics.controller.js';
@@ -13,7 +14,7 @@ import { AdminContentService } from './admin-content.service.js';
 import { AdminSettingsController } from './admin-settings.controller.js';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([UserEntity, QuizEntity, SubmissionEntity, QuestionEntity])],
+  imports: [QuizzesModule, TypeOrmModule.forFeature([UserEntity, QuizEntity, SubmissionEntity, QuestionEntity])],
   controllers: [
     AdminUsersController, 
     AdminAnalyticsController, 

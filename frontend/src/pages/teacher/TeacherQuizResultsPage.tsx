@@ -36,20 +36,20 @@ export const TeacherQuizResultsPage: React.FC = () => {
     load();
   }, [id]);
 
-  const handleRegradeEssays = async () => {
+  const handleRegrade = async () => {
     if (!id) return;
     setIsRegrading(true);
     addToast({
       type: 'info',
-      title: 'Đang chấm tự động...',
-      message: 'Hệ thống đang tự động chấm bài tự luận theo đáp án của giáo viên.',
+      title: 'Đang chấm lại...',
+      message: 'Hệ thống đang chấm lại các bài đã nộp theo đáp án hiện tại của đề.',
     });
     try {
-      const res = await submissionService.regradeQuizEssays(id);
+      const res = await submissionService.regradeQuiz(id);
       addToast({
         type: 'success',
-        title: 'Chấm tự động thành công',
-        message: res.message || `Đã chấm lại ${res.regradedCount} bài nộp`,
+        title: 'Đã chấm lại',
+        message: res.message,
       });
       const resData = await submissionService.getQuizResults(id);
       setResults(resData);
@@ -57,7 +57,7 @@ export const TeacherQuizResultsPage: React.FC = () => {
       addToast({
         type: 'error',
         title: 'Lỗi',
-        message: err?.response?.data?.message || 'Không thể tự động chấm lại bài tự luận',
+        message: err?.response?.data?.message || 'Không thể chấm lại bài',
       });
     } finally {
       setIsRegrading(false);
@@ -107,12 +107,12 @@ export const TeacherQuizResultsPage: React.FC = () => {
             </Link>
             <button
               type="button"
-              onClick={handleRegradeEssays}
+              onClick={handleRegrade}
               disabled={isRegrading}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 shadow-md transition-all disabled:opacity-50"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              {isRegrading ? 'Đang chấm...' : 'Chấm tự động lại bài tự luận'}
+              {isRegrading ? 'Đang chấm...' : 'Chấm lại theo đáp án hiện tại'}
             </button>
           </div>
         </div>
@@ -122,21 +122,21 @@ export const TeacherQuizResultsPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Điểm trung bình"
-          value={`${(statistics.averageScore / 100).toFixed(2)}/10.00`}
+          value={`${(statistics.averageScore / 100).toFixed(2)}/${(quiz.totalPoints / 100).toFixed(2)}`}
           subtitle="Toàn bộ học sinh đã nộp"
           icon={<Award className="w-5 h-5" />}
           variant="lavender"
         />
         <StatCard
           title="Điểm cao nhất"
-          value={`${(statistics.highestScore / 100).toFixed(2)}/10.00`}
+          value={`${(statistics.highestScore / 100).toFixed(2)}/${(quiz.totalPoints / 100).toFixed(2)}`}
           subtitle="Thành tích cao nhất"
           icon={<TrendingUp className="w-5 h-5" />}
           variant="mint"
         />
         <StatCard
           title="Điểm thấp nhất"
-          value={`${(statistics.lowestScore / 100).toFixed(2)}/10.00`}
+          value={`${(statistics.lowestScore / 100).toFixed(2)}/${(quiz.totalPoints / 100).toFixed(2)}`}
           subtitle="Cần hỗ trợ ôn tập"
           icon={<TrendingUp className="w-5 h-5 rotate-180" />}
           variant="peach"
@@ -144,7 +144,7 @@ export const TeacherQuizResultsPage: React.FC = () => {
         <StatCard
           title="Tổng lượt nộp"
           value={submissions.length}
-          subtitle={`Tỷ lệ hoàn thành ${statistics.completionRate}%`}
+          subtitle={`Hoàn thành ${statistics.completionRate}% • Đạt ${statistics.passRate}%`}
           icon={<Users className="w-5 h-5" />}
           variant="sky"
         />

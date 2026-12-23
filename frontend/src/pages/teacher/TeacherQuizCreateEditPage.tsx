@@ -24,6 +24,12 @@ const hasAutomaticEssayGrading = (question: Question) => {
     || criteria.some(criterion => (criterion?.keywords || []).some(keyword => keyword.trim().length > 0));
 };
 
+/** Value for a datetime-local input, which works in the browser's timezone, not UTC. */
+const toLocalInputValue = (iso: string) => {
+  const date = new Date(iso);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+};
+
 export const TeacherQuizCreateEditPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const isEditing = Boolean(id);
@@ -166,15 +172,15 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
           }
 
           if (quiz.startTime) {
-            setStartTime(new Date(quiz.startTime).toISOString().slice(0, 16));
+            setStartTime(toLocalInputValue(quiz.startTime));
           }
           if (quiz.endTime) {
-            setEndTime(new Date(quiz.endTime).toISOString().slice(0, 16));
+            setEndTime(toLocalInputValue(quiz.endTime));
           }
 
           if (quiz.answerReleaseAt) {
-            const releaseAt = new Date(quiz.answerReleaseAt).toISOString().slice(0, 16);
-            const quizEnd = quiz.endTime ? new Date(quiz.endTime).toISOString().slice(0, 16) : '';
+            const releaseAt = toLocalInputValue(quiz.answerReleaseAt);
+            const quizEnd = quiz.endTime ? toLocalInputValue(quiz.endTime) : '';
             if (quizEnd && releaseAt === quizEnd) setReleaseMode('AFTER_CLOSE');
             else if (new Date(quiz.answerReleaseAt) <= new Date()) setReleaseMode('AFTER_SUBMISSION');
             else {
@@ -410,12 +416,12 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
       // Manual essays are released only after the teacher has graded them.
       // Send an explicit null so the backend does not apply its legacy default.
       const releaseTime = requiresManualEssayGrading ? null : computeReleaseDate();
-      const cleanClassId = assignMode === 'CLASS' && classId?.trim() ? classId.trim() : undefined;
+      const cleanClassId = assignMode === 'CLASS' && classId?.trim() ? classId.trim() : null;
       const cleanAssignedStudentIds = assignMode === 'STUDENTS'
         ? [...new Set(assignedStudentIds
           .map(id => availableStudents.find(student => student.id === id)?.studentAccountId || id)
           .filter(studentId => linkedStudentAccountIds.has(studentId)))]
-        : undefined;
+        : [];
 
       const quizInput = {
         title: title.trim(),
@@ -477,6 +483,7 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
       }
 
       let currentQuizId = id || '';
+      let regradeMessage = '';
       setSaveStatus('saving');
 
       if (isEditing && id) {
@@ -559,6 +566,22 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
         if (created.length > 0 || updated.length > 0 || deletedIds.length > 0) {
           await quizService.syncQuestionsDiff(id, { created, updated, deletedIds });
         }
+
+        // Đổi đáp án khi đã có học sinh làm bài thì chấm lại ngay theo đáp án mới
+        const answerKey = (q?: Question) => JSON.stringify([
+          (q?.options || []).map((o) => [o.id, !!o.isCorrect]),
+          q?.essayRubric?.acceptedAnswers || [],
+          q?.essayRubric?.criteria || [],
+        ]);
+        const keyChanged = processedQuestions.some((pq) => initialMap.has(pq.id) && answerKey(initialMap.get(pq.id)) !== answerKey(pq));
+        if (keyChanged) {
+          // Đề đã lưu xong, nên lỗi chấm lại không được báo thành lỗi lưu đề
+          try {
+            regradeMessage = (await submissionService.regradeQuiz(id)).message;
+          } catch {
+            regradeMessage = 'Chưa chấm lại được bài đã nộp, hãy bấm "Chấm lại theo đáp án hiện tại" ở trang kết quả.';
+          }
+        }
         initialQuestionsRef.current = JSON.parse(JSON.stringify(processedQuestions));
       } else {
         const created = await quizService.createQuiz(quizInput);
@@ -594,7 +617,7 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
         type: 'success',
         title: isEditing ? 'Cập nhật thành công' : 'Đã tạo bài kiểm tra',
         message: hasSubmissions
-          ? 'Đã cập nhật bài thi và tự động chấm điểm cho học sinh!'
+          ? ['Đã cập nhật bài thi.', regradeMessage].filter(Boolean).join(' ')
           : (publishImmediately ? 'Bài thi đã được xuất bản cho học sinh!' : 'Đã lưu vào danh sách bản thảo.'),
       });
       if (!isEditing && currentQuizId) {

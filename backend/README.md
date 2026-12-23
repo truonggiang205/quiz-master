@@ -1,41 +1,34 @@
-# QuizMaster Backend - NestJS REST API
+# QuizMaster Backend
 
-Hệ thống Backend cho nền tảng thi trắc nghiệm trực tuyến **QuizMaster**, xây dựng bằng NestJS, TypeScript và kiến trúc In-Memory Clean Architecture (sẵn sàng tích hợp TypeORM / MySQL trên Aiven).
+REST API và WebSocket của QuizMaster: NestJS 12, TypeORM, MySQL 8.
 
-## 🚀 Tính Năng Chính
-- **Kiến trúc Module**: Auth, Users, Quizzes, Questions, Submissions, Dashboard.
-- **In-Memory Repository Pattern**: Có interface `IQuizzesRepository` chuẩn mực, dễ dàng chuyển đổi sang MySQL / Aiven sau này mà không phải viết lại Services và Controllers.
-- **Phân quyền Role-based**: `TEACHER` và `STUDENT` với Guard & Decorator.
-- **Swagger Documentation**: Tài liệu API trực quan tại `/api/docs`.
-- **Đánh giá & Chấm điểm**: Hỗ trợ Single Choice, Multiple Choice, True/False, tự động tính điểm và tỷ lệ phần trăm.
-- **Cơ chế Hẹn giờ Công bố Đáp án (Answer Release)**: Bảo mật đáp án đúng và lời giải thích cho tới thời điểm giáo viên thiết lập (`answerReleaseAt`).
-- **Thống kê Dashboard**: Cung cấp dữ liệu KPI, phân phối điểm số và biểu đồ hoạt động.
+Cách cài đặt toàn bộ dự án nằm ở [README gốc](../README.md).
 
-## 🛠️ Cài Đặt & Khởi Chạy
-```bash
-# 1. Di chuyển vào thư mục backend
-cd backend
+## Lệnh thường dùng
 
-# 2. Cài đặt dependencies (nếu chưa cài)
-npm install
+| Lệnh | Tác dụng |
+| --- | --- |
+| `npm run start:dev` | Chạy API ở chế độ phát triển, tự tải lại |
+| `npm run build` / `npm run start:prod` | Build và chạy bản production |
+| `npm test` | Unit test |
+| `npm run test:integration` | Test với MySQL thật (cần các biến `E2E_*`, xem `.env.example` ở thư mục gốc) |
+| `npm run lint` | Kiểm tra mã bằng oxlint |
+| `npm run db:init` | Tạo database local từ đầu, chạy lại nhiều lần được |
+| `npm run db:check-drift` | Báo lỗi nếu entity có bảng/cột chưa có migration |
 
-# 3. Khởi chạy ở chế độ phát triển
-npm run start:dev
+`db:init` và `db:check-drift` chạy từ `dist/`, nên cần `npm run build` trước.
 
-# Hoặc build và chạy bản production
-npm run build
-npm run start:prod
-```
+## Thay đổi cấu trúc database
 
-## 📚 Tài Liệu API (Swagger)
-Sau khi khởi động backend, truy cập:
-- **Swagger UI**: [http://localhost:3000/api/docs](http://localhost:3000/api/docs)
-- **API Base URL**: `http://localhost:3000/api`
+`synchronize` luôn tắt. Mọi thay đổi schema đi qua migration:
 
-## 🔑 Tài Khoản Thử Nghiệm
-- **Giáo viên (Teacher)**:
-  - Email: `teacher@example.com`
-  - Mật khẩu: `123456`
-- **Học sinh (Student)**:
-  - Email: `student@example.com`
-  - Mật khẩu: `123456`
+1. Sửa entity.
+2. Viết migration mới trong `src/migrations/`. Không sửa `baseline-schema.statements.ts`.
+3. Thêm migration vào danh sách trong `src/scripts/init-local-database.ts`.
+4. Chạy `npm run build && npm run db:init && npm run db:check-drift`. CI chạy lại đúng các bước này trên database trống.
+
+Trên database production, chạy từng lệnh `npm run migration:*` sau khi đã sao lưu. Mỗi lệnh đòi biến xác nhận riêng và sẽ nêu rõ biến còn thiếu. `migration:baseline` chỉ dành cho database trống và từ chối chạy nếu đã có bảng.
+
+## Tài liệu API
+
+Swagger ở `http://localhost:3000/api/docs` khi chạy local.

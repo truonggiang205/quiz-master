@@ -42,7 +42,6 @@ import {
   Line,
   CartesianGrid,
 } from 'recharts';
-import * as XLSX from 'xlsx';
 
 const SCORE_COLORS = ['#f43f5e', '#f59e0b', '#3b82f6', '#10b981'];
 
@@ -203,48 +202,16 @@ export const TeacherClassroomDetailPage: React.FC = () => {
 
   // Download Sample Excel Template
   const handleDownloadSampleTemplate = () => {
-    try {
-      const sampleRows = [
-        {
-          'Họ và tên': 'Nguyễn Văn An',
-          Email: 'nguyenvanan.student@gmail.com',
-          'Username/MSSV': 'nguyenvanan',
-          'Số điện thoại': '0912345678',
-        },
-        {
-          'Họ và tên': 'Trần Thị Bình',
-          Email: 'tranthibinh.student@gmail.com',
-          'Username/MSSV': 'tranthibinh',
-          'Số điện thoại': '0987654321',
-        },
-        {
-          'Họ và tên': 'Lê Hoàng Cường',
-          Email: 'lehoangcuong.student@gmail.com',
-          'Username/MSSV': 'lehoangcuong',
-          'Số điện thoại': '0901234567',
-        },
-      ];
+    const link = document.createElement('a');
+    link.href = '/templates/Mau_danh_sach_hoc_sinh.xlsx';
+    link.download = 'Mau_danh_sach_hoc_sinh.xlsx';
+    link.click();
 
-      const worksheet = XLSX.utils.json_to_sheet(sampleRows);
-      // Auto column widths
-      worksheet['!cols'] = [
-        { wch: 22 },
-        { wch: 32 },
-        { wch: 20 },
-        { wch: 16 },
-      ];
-      const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, worksheet, 'Mau_Hoc_Sinh');
-      XLSX.writeFile(workbook, 'Mau_danh_sach_hoc_sinh.xlsx');
-
-      addToast({
-        type: 'success',
-        title: 'Đã tải mẫu Excel',
-        message: 'Vui lòng điền thông tin học sinh theo mẫu vừa tải.',
-      });
-    } catch {
-      addToast({ type: 'error', title: 'Lỗi khi tạo file mẫu' });
-    }
+    addToast({
+      type: 'success',
+      title: 'Đã tải mẫu Excel',
+      message: 'Vui lòng điền thông tin học sinh theo mẫu vừa tải.',
+    });
   };
 
   // Handle File Selection
@@ -252,11 +219,11 @@ export const TeacherClassroomDetailPage: React.FC = () => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       const ext = file.name.split('.').pop()?.toLowerCase();
-      if (ext !== 'xlsx' && ext !== 'xls') {
+      if (ext !== 'xlsx') {
         addToast({
           type: 'error',
           title: 'Định dạng file không hỗ trợ',
-          message: 'Vui lòng tải lên file Excel (.xlsx hoặc .xls).',
+          message: 'Vui lòng tải lên file Excel (.xlsx). File .xls cũ cần lưu lại dạng .xlsx.',
         });
         return;
       }
@@ -990,7 +957,7 @@ export const TeacherClassroomDetailPage: React.FC = () => {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".xlsx, .xls"
+              accept=".xlsx"
               onChange={handleFileChange}
               className="hidden"
             />
@@ -1014,7 +981,7 @@ export const TeacherClassroomDetailPage: React.FC = () => {
                   Bấm vào đây để chọn file Excel
                 </p>
                 <p className="text-xs text-slate-400 mt-1">
-                  Hỗ trợ định dạng .xlsx, .xls (tối đa 5MB)
+                  Hỗ trợ định dạng .xlsx (tối đa 5MB)
                 </p>
               </div>
             )}

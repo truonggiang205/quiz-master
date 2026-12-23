@@ -1,4 +1,3 @@
-import * as xlsx from 'xlsx';
 import { parseExcelDate } from './excel-cell.util.js';
 
 /**
@@ -60,10 +59,7 @@ function mapColumns(row: unknown[]): Partial<Record<ColumnKey, number>> {
 }
 
 /** Trả về null khi không tìm thấy dòng tiêu đề hợp lệ. */
-export function parseLearningLogRows(sheet: xlsx.WorkSheet): ImportedLogRow[] | null {
-  const firstRow = sheet['!ref'] ? xlsx.utils.decode_range(sheet['!ref']).s.r : 0;
-  const grid: unknown[][] = xlsx.utils.sheet_to_json(sheet, { header: 1, blankrows: true });
-
+export function parseLearningLogRows(grid: unknown[][]): ImportedLogRow[] | null {
   let columns: Partial<Record<ColumnKey, number>> = {};
   const headerIdx = grid.slice(0, 30).findIndex((row) => {
     if (!Array.isArray(row)) return false;
@@ -95,7 +91,7 @@ export function parseLearningLogRows(sheet: xlsx.WorkSheet): ImportedLogRow[] | 
     if (/^(tổng cộng|chưa có nhật ký)/.test(normalizeHeader(row[columns.index ?? 0]))) continue;
 
     rows.push({
-      rowNum: firstRow + i + 1,
+      rowNum: i + 1,
       email: text('email') || '',
       studentName: text('studentName') || sheetStudentName,
       className: text('className') || '',

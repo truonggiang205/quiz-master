@@ -11,6 +11,7 @@ import { ConfirmationModal } from '../../components/common/ConfirmationModal';
 import { ArrowLeft, ArrowRight, Send, Flag } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { isQuestionAnswered } from '../../utils/quiz.utils';
+import { buildAnswers, submissionToast, submitCurrentExam } from '../../utils/exam-submission';
 
 export const StudentQuizTakingPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -26,7 +27,6 @@ export const StudentQuizTakingPage: React.FC = () => {
     essayTextAnswers,
     statementAnswers,
     flaggedQuestionIds,
-    remainingSeconds,
     attemptId,
     initQuizTaking,
     selectSingleAnswer,
@@ -61,6 +61,18 @@ export const StudentQuizTakingPage: React.FC = () => {
         // Verify start conditions (e.g. attempt limits)
         try {
           const attempt = await submissionService.startQuiz(id);
+          if (attempt.collectedSubmissionId) {
+            addToast({
+              type: 'info',
+              title: 'Bài thi trước đã hết giờ',
+              message: 'Hệ thống đã thu và chấm theo câu trả lời bạn đã lưu.',
+            });
+            resetExam();
+            navigate(`/student/quizzes/${id}/result?submissionId=${attempt.collectedSubmissionId}`, { replace: true });
+            return;
+          }
+          // Measured against the server's clock so a wrong device clock cannot cut time short
+          const expiresAtMs = Date.now() + (new Date(attempt.expiresAt).getTime() - new Date(attempt.serverNow || Date.now()).getTime());
           // The attempt owns timing and marking metadata.  Keep the live quiz
           // only for display fields that are not captured in the snapshot.
           // Otherwise a teacher edit after start could change this client's
@@ -72,7 +84,7 @@ export const StudentQuizTakingPage: React.FC = () => {
             durationMinutes: attempt.durationMinutes,
             totalPoints: attempt.totalPoints,
             answerReleaseAt: attempt.answerReleaseAt,
-          }, attempt.questions, attempt.attemptId, attempt.startedAt, attempt.draftAnswers);
+          }, attempt.questions, attempt.attemptId, expiresAtMs, attempt.draftAnswers);
         } catch (error: any) {
           addToast({ 
             type: 'error', 
@@ -102,35 +114,11 @@ export const StudentQuizTakingPage: React.FC = () => {
   useEffect(() => {
     if (!id || !attemptId || loading) return;
     const timer = window.setTimeout(() => {
-      const draft = questions.map(q => ({
-        questionId: q.id,
-        selectedOptionIds: answers[q.id] || [],
-        essayImageUrl: (essayAnswers[q.id] || []).join('|||'),
-        essayText: essayTextAnswers[q.id] || '',
-        ...(q.type === 'MULTIPLE_TRUE_FALSE' ? { statementAnswers: Object.entries(statementAnswers?.[q.id] || {})
-          .map(([statementId, answer]) => ({ statementId, answer })) } : {}),
-      }));
+      const draft = buildAnswers({ questions, answers, essayAnswers, essayTextAnswers, statementAnswers });
       submissionService.saveAttemptAnswers(id, attemptId, draft).catch(() => undefined);
     }, 750);
     return () => window.clearTimeout(timer);
   }, [id, attemptId, loading, questions, answers, essayAnswers, essayTextAnswers, statementAnswers]);
-
-  // Sync timer with wall clock on tab focus (handles cases where user was away)
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        const state = useQuizStore.getState();
-        if (state.isTimerRunning && state.startedAtMs && state.currentQuiz) {
-          const totalSeconds = state.currentQuiz.durationMinutes * 60;
-          const elapsedSeconds = Math.floor((Date.now() - state.startedAtMs) / 1000);
-          const correctedRemaining = Math.max(0, totalSeconds - elapsedSeconds);
-          useQuizStore.setState({ remainingSeconds: correctedRemaining });
-        }
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, []);
 
   // Prevent accidental refresh or tab close
   useEffect(() => {
@@ -159,42 +147,8 @@ export const StudentQuizTakingPage: React.FC = () => {
     setIsSubmitting(true);
     addToast({ type: 'info', title: 'Đang nộp bài...', message: 'Hệ thống đang xử lý bài làm của bạn, vui lòng không tắt trang' });
     try {
-      const formattedAnswers = questions.map((q) => {
-        const essayArr = Array.isArray(essayAnswers[q.id]) 
-          ? essayAnswers[q.id] 
-          : (essayAnswers[q.id] ? [essayAnswers[q.id] as unknown as string] : []);
-          
-        return {
-          questionId: q.id,
-          selectedOptionIds: answers[q.id] || [],
-          essayImageUrl: essayArr.join('|||'),
-          essayText: essayTextAnswers[q.id] || '',
-          ...(q.type === 'MULTIPLE_TRUE_FALSE' ? {
-            statementAnswers: q.options.flatMap(statement => {
-              const answer = statementAnswers?.[q.id]?.[statement.id];
-              return typeof answer === 'boolean' ? [{ statementId: statement.id, answer }] : [];
-            }),
-          } : {}),
-        };
-      });
-
-      const totalExamSeconds = currentQuiz.durationMinutes * 60;
-      const timeUsed = Math.max(1, totalExamSeconds - remainingSeconds);
-
-      const submission = await submissionService.submitQuiz(
-        id,
-        attemptId,
-        formattedAnswers,
-        timeUsed,
-      );
-
-      addToast({
-        type: 'success',
-        title: 'Nộp bài thi thành công!',
-        message: submission.canViewScore === false
-          ? 'Giáo viên sẽ công bố điểm theo thiết lập của bài kiểm tra.'
-          : `Bạn đạt ${submission.score} điểm (${submission.percentage}%)`,
-      });
+      const submission = await submitCurrentExam();
+      addToast(submissionToast(submission));
 
       resetExam();
       navigate(`/student/quizzes/${id}/result?submissionId=${submission.id}`);
@@ -206,7 +160,7 @@ export const StudentQuizTakingPage: React.FC = () => {
       });
       setIsSubmitting(false);
     }
-  }, [id, currentQuiz, attemptId, isSubmitting, answers, essayAnswers, essayTextAnswers, statementAnswers, questions, remainingSeconds, addToast, resetExam, navigate]);
+  }, [id, currentQuiz, attemptId, isSubmitting, addToast, resetExam, navigate]);
 
   const handleTimeExpired = useCallback(() => {
     addToast({

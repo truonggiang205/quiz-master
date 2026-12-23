@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Clock, AlertTriangle } from 'lucide-react';
 import { useQuizStore } from '../../stores/quiz.store';
 
@@ -7,13 +7,15 @@ interface QuizTimerProps {
 }
 
 export const QuizTimer: React.FC<QuizTimerProps> = ({ onTimeExpired }) => {
-  const { remainingSeconds, decrementTimer, isTimerRunning } = useQuizStore();
+  const { remainingSeconds, attemptId } = useQuizStore();
+  const expiredAttemptRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (remainingSeconds <= 0) {
-      onTimeExpired();
-    }
-  }, [remainingSeconds, onTimeExpired]);
+    // Fires once per attempt: onTimeExpired changes identity on every render
+    if (remainingSeconds > 0 || !attemptId || expiredAttemptRef.current === attemptId) return;
+    expiredAttemptRef.current = attemptId;
+    onTimeExpired();
+  }, [remainingSeconds, attemptId, onTimeExpired]);
 
   // Format mm:ss
   const minutes = Math.floor(remainingSeconds / 60);

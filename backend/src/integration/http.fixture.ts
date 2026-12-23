@@ -26,7 +26,7 @@ export async function createHttpFixture() {
   };
   const jwt = app.get(JwtService);
   return {
-    db, baseUrl, namespace,
+    app, db, baseUrl, namespace,
     token: (id: string, role: string) => jwt.sign({ sub: id, id, role, name: id, email: `${id}@example.test` }),
     ids,
     register: { user: (id: string) => ids.users.add(id), quiz: (id: string) => ids.quizzes.add(id), question: (id: string) => ids.questions.add(id), attempt: (id: string) => ids.attempts.add(id), submission: (id: string) => ids.submissions.add(id), appeal: (id: string) => ids.appeals.add(id) },

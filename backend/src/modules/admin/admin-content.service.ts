@@ -1,10 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { QuizEntity } from '../../entities/quiz.entity.js';
 import { QuestionEntity } from '../../entities/question.entity.js';
-import { SubmissionEntity } from '../../entities/submission.entity.js';
 import { UserEntity } from '../../entities/user.entity.js';
+import { QuizzesService } from '../quizzes/quizzes.service.js';
 
 @Injectable()
 export class AdminContentService {
@@ -13,8 +13,7 @@ export class AdminContentService {
     private readonly quizRepo: Repository<QuizEntity>,
     @InjectRepository(QuestionEntity)
     private readonly questionRepo: Repository<QuestionEntity>,
-    @InjectRepository(SubmissionEntity)
-    private readonly submissionRepo: Repository<SubmissionEntity>,
+    private readonly quizzesService: QuizzesService,
   ) {}
 
   async getAllQuizzes(search?: string) {
@@ -45,16 +44,8 @@ export class AdminContentService {
   }
 
   async deleteQuiz(id: string) {
-    const quiz = await this.quizRepo.findOneBy({ id });
-    if (!quiz) {
-      throw new NotFoundException('Không tìm thấy bài thi');
-    }
-
-    // Cascade delete is usually handled by TypeORM or DB constraints,
-    // but just to be safe, let's delete manually if needed, or rely on cascade.
-    // Assuming `onDelete: 'CASCADE'` is on the entities for Submission and Question.
-    await this.quizRepo.remove(quiz);
-    
+    // Shared with the teacher flow so questions, attempts and submissions go too.
+    await this.quizzesService.deleteQuiz(id, { role: 'ADMIN' });
     return { id, message: 'Đã xóa bài thi thành công' };
   }
 }

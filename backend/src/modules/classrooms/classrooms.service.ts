@@ -5,6 +5,7 @@ import { ClassEntity } from '../../entities/class.entity.js';
 import { UserEntity } from '../../entities/user.entity.js';
 import { QuizEntity } from '../../entities/quiz.entity.js';
 import { SubmissionEntity } from '../../entities/submission.entity.js';
+import { createId } from '../../common/utils/id.util.js';
 import { CreateClassDto, JoinClassDto } from './dto/classroom.dto.js';
 import { TeacherStudentEntity } from '../students/entities/teacher-student.entity.js';
 import { LessonEntity, TuitionItemEntity } from '../teaching/entities/index.js';
@@ -63,6 +64,9 @@ function toClassmate(student: UserEntity) {
   return { id, name, avatar };
 }
 
+/** Raw scores depend on the quiz total, so averages use the percentage. */
+const toTenPointScale = (submission: SubmissionEntity) => (Number(submission.percentage) || 0) / 10;
+
 @Injectable()
 export class ClassroomsService {
   constructor(
@@ -100,11 +104,6 @@ export class ClassroomsService {
     const totalStudents = students.length;
     const activeStudents = students.filter((s: ClassroomMember) => s.isActive !== false).length;
     const inactiveStudents = students.filter((s: ClassroomMember) => s.isActive === false).length;
-
-    const getNormScore = (rawScore: number): number => {
-      if (!rawScore || rawScore <= 0) return 0;
-      return rawScore > 10 ? rawScore / 100 : rawScore;
-    };
 
     let quizzes: QuizEntity[] = [];
 
@@ -218,7 +217,7 @@ export class ClassroomsService {
       totalSubmissions > 0
         ? Number(
             (
-              submissions.reduce((acc, sub) => acc + getNormScore(sub.score || 0), 0) /
+              submissions.reduce((acc, sub) => acc + toTenPointScale(sub), 0) /
               totalSubmissions
             ).toFixed(1),
           )
@@ -237,7 +236,7 @@ export class ClassroomsService {
     let bucket85to10 = 0;
 
     for (const sub of submissions) {
-      const score = getNormScore(sub.score || 0);
+      const score = toTenPointScale(sub);
       if (score < 5) bucket0to5++;
       else if (score < 7) bucket5to7++;
       else if (score < 8.5) bucket7to85++;
@@ -258,7 +257,7 @@ export class ClassroomsService {
         qSubs.length > 0
           ? Number(
               (
-                qSubs.reduce((acc, s) => acc + getNormScore(s.score || 0), 0) /
+                qSubs.reduce((acc, s) => acc + toTenPointScale(s), 0) /
                 qSubs.length
               ).toFixed(1),
             )
@@ -295,7 +294,7 @@ export class ClassroomsService {
     }
 
     const newClass = this.classRepo.create({
-      id: `class-${Date.now()}`,
+      id: createId('class'),
       name: dto.name,
       description: dto.description || '',
       subject: dto.subject || 'Tổng hợp',
@@ -756,8 +755,6 @@ export class ClassroomsService {
       studentSubmissions = studentSubmissions.filter((sub) => ownQuizIds.has(sub.quizId));
     }
 
-    const getNormScore = (raw: number) => (!raw || raw <= 0 ? 0 : raw > 10 ? raw / 100 : raw);
-
     return list.map((s, index) => {
       const matchIds = new Set([s.id, s.studentAccountId, s.userId].filter(Boolean));
       const stuSubs = studentSubmissions.filter((sub) => matchIds.has(sub.studentId));
@@ -765,7 +762,7 @@ export class ClassroomsService {
         stuSubs.length > 0
           ? Number(
               (
-                stuSubs.reduce((acc, sub) => acc + getNormScore(sub.score || 0), 0) /
+                stuSubs.reduce((acc, sub) => acc + toTenPointScale(sub), 0) /
                 stuSubs.length
               ).toFixed(1),
             )

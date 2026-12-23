@@ -110,11 +110,11 @@ export class SubmissionsController {
     return createSuccessResponse(res, 'Chấm điểm thành công');
   }
 
-  @Post('quizzes/:quizId/regrade-essays')
+  @Post('quizzes/:quizId/regrade')
   @Roles('TEACHER', 'ADMIN')
-  @ApiOperation({ summary: 'Tự động chấm lại toàn bộ câu hỏi tự luận theo đáp án của giáo viên' })
-  async regradeEssays(@Param('quizId') quizId: string, @CurrentUser() user: any) {
-    const res = await this.submissionsService.regradeQuizEssays(quizId, user.id, user.role);
+  @ApiOperation({ summary: 'Chấm lại các bài đã nộp theo đáp án hiện tại của đề' })
+  async regradeQuiz(@Param('quizId') quizId: string, @CurrentUser() user: any) {
+    const res = await this.submissionsService.regradeQuiz(quizId, user.id, user.role);
     return createSuccessResponse(res, res.message);
   }
 }

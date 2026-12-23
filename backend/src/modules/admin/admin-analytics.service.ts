@@ -22,10 +22,10 @@ export class AdminAnalyticsService {
     const totalQuizzes = await this.quizRepo.count();
     const totalSubmissions = await this.submissionRepo.count();
 
-    // Get all submissions to calculate average score
-    const submissions = await this.submissionRepo.find({ select: { score: true, createdAt: true } });
+    // Average on the 10-point scale; raw scores depend on each quiz's own total
+    const submissions = await this.submissionRepo.find({ select: { percentage: true, createdAt: true } });
     const averageScore = submissions.length > 0 
-      ? submissions.reduce((acc, curr) => acc + curr.score, 0) / submissions.length
+      ? submissions.reduce((acc, curr) => acc + Number(curr.percentage), 0) / submissions.length / 10
       : 0;
 
     // Calculate submissions per day for the last 7 days for trend chart

@@ -230,7 +230,7 @@ export class AuthService implements OnModuleInit {
       user.otpExpiresAt = otpExpiresAt;
     } else {
       user = this.userRepo.create({
-        id: `user-${Date.now()}`,
+        id: `user-${crypto.randomUUID()}`,
         name: dto.name,
         email: cleanEmail,
         password: await bcrypt.hash(dto.password, 10),

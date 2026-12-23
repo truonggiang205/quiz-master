@@ -6,6 +6,9 @@ import { CreateQuizDto } from './dto/create-quiz.dto.js';
 import { UpdateQuizDto } from './dto/update-quiz.dto.js';
 import { UploadService } from '../upload/upload.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { EssayRubricEntity } from '../grading/entities/essay-rubric.entity.js';
+import { GradingResultEntity } from '../grading/entities/grading-result.entity.js';
+import { createId } from '../../common/utils/id.util.js';
 import { TeacherStudentEntity } from '../students/entities/teacher-student.entity.js';
 
 @Injectable()
@@ -103,7 +106,7 @@ export class QuizzesService {
     if (dto.classId) await this.assertGroupClassAssignment(dto.classId, teacher.id);
     const now = new Date().toISOString();
     const newQuiz = this.quizRepo.create({
-      id: `quiz-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      id: createId('quiz'),
       title: dto.title,
       description: dto.description || '',
       subject: dto.subject,
@@ -178,7 +181,10 @@ export class QuizzesService {
     this.assertQuizManager(quiz, user);
     if (dto.classId) await this.assertGroupClassAssignment(dto.classId, user.id!);
     const { teacherId: _teacherId, teacherName: _teacherName, ...safeDto } = dto as any;
+    const isPublishing = safeDto.status === 'PUBLISHED' && quiz.status !== 'PUBLISHED';
     Object.assign(quiz, safeDto);
+    if (isPublishing) return this.publish(quiz);
+    if (quiz.status === 'PUBLISHED') this.assertHasAudience(quiz);
     return this.quizRepo.save(quiz);
   }
 
@@ -206,6 +212,9 @@ export class QuizzesService {
       .filter((url): url is string => this.isAssetInQuizFolder(url || '', quizFolder)))];
 
     await this.attemptRepo.manager.transaction(async manager => {
+      const submissions = await manager.getRepository(SubmissionEntity).find({ where: { quizId: id }, select: { id: true } });
+      if (submissions.length) await manager.getRepository(GradingResultEntity).delete({ submissionId: In(submissions.map(s => s.id)) });
+      if (questions.length) await manager.getRepository(EssayRubricEntity).delete({ questionId: In(questions.map(q => q.id)) });
       await manager.getRepository(QuizAttemptEntity).delete({ quizId: id });
       await manager.getRepository(QuestionEntity).delete({ quizId: id });
       await manager.getRepository(SubmissionEntity).delete({ quizId: id });
@@ -229,8 +238,20 @@ export class QuizzesService {
     }
 
     this.assertQuizManager(quiz, user);
+    return this.publish(quiz);
+  }
+
+  private assertHasAudience(quiz: QuizEntity) {
+    if (!quiz.classId && !quiz.assignedStudentIds?.length) {
+      throw new BadRequestException('Hãy chọn một lớp hoặc ít nhất một học sinh trước khi xuất bản.');
+    }
+  }
+
+  private async publish(quiz: QuizEntity) {
+    this.assertHasAudience(quiz);
     // BE validate: tổng điểm các câu phải bằng total_points khi xuất bản, điểm mỗi câu >= 0 và là số nguyên.
-    const questions = await this.questionRepo.find({ where: { quizId: id } });
+    const questions = await this.questionRepo.find({ where: { quizId: quiz.id } });
+    if (!questions.length) throw new BadRequestException('Bài kiểm tra chưa có câu hỏi nào.');
     let currentTotalPoints = 0;
     for (const q of questions) {
       if (q.points < 0 || !Number.isInteger(q.points)) {

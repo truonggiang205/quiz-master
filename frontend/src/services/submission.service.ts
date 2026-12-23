@@ -58,7 +58,8 @@ export const submissionService = {
           averageScore: d.stats?.avgScore ?? d.statistics?.averageScore ?? 0,
           highestScore: d.stats?.highestScore ?? d.statistics?.highestScore ?? 0,
           lowestScore: d.stats?.lowestScore ?? d.statistics?.lowestScore ?? 0,
-          completionRate: d.stats?.passRate ?? d.statistics?.completionRate ?? 100,
+          completionRate: d.stats?.completionRate ?? 0,
+          passRate: d.stats?.passRate ?? 0,
         },
         submissions: d.submissions || [],
         unsubmittedStudents: d.unsubmittedStudents || [],
@@ -83,8 +84,8 @@ export const submissionService = {
     return res.data?.data;
   },
 
-  async regradeQuizEssays(quizId: string): Promise<{ regradedCount: number; message: string }> {
-    const res = await apiClient.post(`/quizzes/${quizId}/regrade-essays`);
+  async regradeQuiz(quizId: string): Promise<{ regradedCount: number; changedCount: number; message: string }> {
+    const res = await apiClient.post(`/quizzes/${quizId}/regrade`);
     return res.data?.data;
   },
 };

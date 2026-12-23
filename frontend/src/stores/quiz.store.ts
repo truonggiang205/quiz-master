@@ -13,13 +13,13 @@ interface QuizTakingState {
   statementAnswers: Record<string, Record<string, boolean>>;
   flaggedQuestionIds: string[]; // questionIds marked for review
   remainingSeconds: number;
-  startedAtMs: number | null; // Epoch ms when the exam was started (wall clock)
+  expiresAtMs: number | null; // Server deadline, expressed on this device's clock
   isTimerRunning: boolean;
   isSubmitModalOpen: boolean;
   attemptId: string | null;
 
   // Actions
-  initQuizTaking: (quiz: Quiz, questions: Question[], attemptId: string, startedAt?: string, draftAnswers?: any[]) => void;
+  initQuizTaking: (quiz: Quiz, questions: Question[], attemptId: string, expiresAtMs: number, draftAnswers?: any[]) => void;
   selectSingleAnswer: (questionId: string, optionId: string) => void;
   toggleMultipleAnswer: (questionId: string, optionId: string) => void;
   addEssayAnswer: (questionId: string, url: string) => void;
@@ -30,10 +30,12 @@ interface QuizTakingState {
   goToQuestion: (index: number) => void;
   nextQuestion: () => void;
   prevQuestion: () => void;
-  decrementTimer: () => void;
+  syncTimer: () => void;
   setSubmitModalOpen: (isOpen: boolean) => void;
   resetExam: () => void;
 }
+
+const secondsUntil = (deadlineMs: number) => Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000));
 
 export const useQuizStore = create<QuizTakingState>()(
   persist(
@@ -47,22 +49,18 @@ export const useQuizStore = create<QuizTakingState>()(
   statementAnswers: {},
   flaggedQuestionIds: [],
   remainingSeconds: 0,
-  startedAtMs: null,
+  expiresAtMs: null,
   isTimerRunning: false,
   isSubmitModalOpen: false,
   attemptId: null,
 
-  initQuizTaking: (quiz: Quiz, questions: Question[], attemptId: string, startedAt?: string, draftAnswers?: any[]) => {
+  initQuizTaking: (quiz: Quiz, questions: Question[], attemptId: string, expiresAtMs: number, draftAnswers?: any[]) => {
     const current = get();
-    const nowMs = Date.now();
-    const totalSeconds = quiz.durationMinutes * 60;
+    const timer = { expiresAtMs, remainingSeconds: secondsUntil(expiresAtMs), isTimerRunning: true };
 
-    // Resume same quiz in progress
-    if (current.currentQuiz?.id === quiz.id && current.attemptId === attemptId && current.isTimerRunning && current.startedAtMs) {
-      // Recalculate remaining based on wall clock to correct for offline time
-      const elapsedSeconds = Math.floor((nowMs - current.startedAtMs) / 1000);
-      const correctedRemaining = Math.max(0, totalSeconds - elapsedSeconds);
-      set({ currentQuiz: quiz, questions, remainingSeconds: correctedRemaining });
+    // Resume same quiz in progress: local answers are at least as new as the draft
+    if (current.currentQuiz?.id === quiz.id && current.attemptId === attemptId) {
+      set({ currentQuiz: quiz, questions, ...timer });
       return;
     }
 
@@ -89,9 +87,7 @@ export const useQuizStore = create<QuizTakingState>()(
       essayTextAnswers: restored.essayTextAnswers,
       statementAnswers: restored.statementAnswers,
       flaggedQuestionIds: [],
-      remainingSeconds: totalSeconds,
-      startedAtMs: startedAt ? new Date(startedAt).getTime() : nowMs,
-      isTimerRunning: true,
+      ...timer,
       isSubmitModalOpen: false,
       attemptId,
     });
@@ -191,13 +187,12 @@ export const useQuizStore = create<QuizTakingState>()(
     }
   },
 
-  decrementTimer: () => {
-    const remaining = get().remainingSeconds;
-    if (remaining > 0) {
-      set({ remainingSeconds: remaining - 1 });
-    } else {
-      set({ isTimerRunning: false });
-    }
+  // Derived from the deadline, so a throttled or sleeping tab cannot drift
+  syncTimer: () => {
+    const { expiresAtMs, isTimerRunning } = get();
+    if (!isTimerRunning || !expiresAtMs) return;
+    const remainingSeconds = secondsUntil(expiresAtMs);
+    set({ remainingSeconds, isTimerRunning: remainingSeconds > 0 });
   },
 
   setSubmitModalOpen: (isOpen: boolean) => set({ isSubmitModalOpen: isOpen }),
@@ -213,7 +208,7 @@ export const useQuizStore = create<QuizTakingState>()(
       statementAnswers: {},
       flaggedQuestionIds: [],
       remainingSeconds: 0,
-      startedAtMs: null,
+      expiresAtMs: null,
       isTimerRunning: false,
       isSubmitModalOpen: false,
       attemptId: null,
@@ -222,6 +217,7 @@ export const useQuizStore = create<QuizTakingState>()(
     }),
     {
       name: 'quiz-master-taking-storage',
+      version: 1, // Older entries have no deadline; the server draft restores them
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
         currentQuiz: state.currentQuiz,
@@ -233,7 +229,7 @@ export const useQuizStore = create<QuizTakingState>()(
         statementAnswers: state.statementAnswers,
         flaggedQuestionIds: state.flaggedQuestionIds,
         remainingSeconds: state.remainingSeconds,
-        startedAtMs: state.startedAtMs,
+        expiresAtMs: state.expiresAtMs,
         isTimerRunning: state.isTimerRunning,
         attemptId: state.attemptId,
       }),

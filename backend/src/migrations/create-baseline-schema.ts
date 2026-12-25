@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
+import { databaseSsl } from '../common/config/database-ssl.config.js';
 import { BASELINE_STATEMENTS } from './baseline-schema.statements.js';
 
 const MIGRATION_NAME = '20261223_baseline_schema_v1';
@@ -38,7 +39,7 @@ export async function createBaselineSchema(): Promise<BaselineMigrationReport> {
     database,
     user: process.env.DB_USERNAME || 'root',
     password: process.env.DB_PASSWORD || '',
-    ssl: process.env.DB_SSL === 'true' || host.includes('aivencloud.com') ? { rejectUnauthorized: false } : undefined,
+    ssl: databaseSsl(host),
   });
   let lockHeld = false;
   try {

@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import 'dotenv/config';
 import path from 'node:path';
 import { DataSource } from 'typeorm';
+import { databaseSsl } from '../common/config/database-ssl.config.js';
 
 /**
  * Read-only check that the migrations and the entities describe the same
@@ -22,7 +23,7 @@ async function checkSchemaDrift() {
     username: process.env.DB_USERNAME || 'root',
     password: process.env.DB_PASSWORD || '',
     database: process.env.DB_DATABASE || 'quizmaster',
-    ssl: process.env.DB_SSL === 'true' || host.includes('aivencloud.com') ? { rejectUnauthorized: false } : false,
+    ssl: databaseSsl(host),
     entities: [path.join(import.meta.dirname, '..', '**', '*.entity.js')],
     synchronize: false,
   });

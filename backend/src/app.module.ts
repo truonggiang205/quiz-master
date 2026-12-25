@@ -42,6 +42,7 @@ import {
 import { TeacherStudentEntity } from './modules/students/entities/teacher-student.entity.js';
 import { TeachingModule } from './modules/teaching/teaching.module.js';
 import { SystemSettingEntity } from './modules/system/system-setting.entity.js';
+import { databaseSsl } from './common/config/database-ssl.config.js';
 import { SystemSettingsModule } from './modules/system/system-settings.module.js';
 import { LoggerMiddleware } from './common/middleware/logger.middleware.js';
 import { AppController } from './app.controller.js';
@@ -73,9 +74,10 @@ if (synchronizeRequested) {
       username: process.env.DB_USERNAME || 'root',
       password: process.env.DB_PASSWORD || '',
       database: process.env.DB_DATABASE || 'quizmaster',
-      ssl: (process.env.DB_SSL === 'true' || (process.env.DB_HOST || '').includes('aivencloud.com'))
-        ? { rejectUnauthorized: false }
-        : false,
+      ssl: databaseSsl(),
+      // Cloud gateways silently drop idle connections (TiDB Cloud after 340 s),
+      // so close them first instead of handing a dead one to a request.
+      extra: { maxIdle: 0, idleTimeout: 60_000 },
       entities: [
         UserEntity,
         QuizEntity,

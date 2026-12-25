@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
+import { databaseSsl } from '../common/config/database-ssl.config.js';
 
 const MIGRATION_NAME = '20261223_system_settings_v1';
 
@@ -43,7 +44,7 @@ export async function createSystemSettingsTable() {
   const { host, port, database, expectedServerUuid } = readTarget();
   const connection = await mysql.createConnection({
     host, port, database, user: process.env.DB_USERNAME || 'root', password: process.env.DB_PASSWORD || '',
-    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    ssl: databaseSsl(host),
   });
   try {
     const [serverIdentity] = await connection.query<any[]>('SELECT @@server_uuid AS serverUuid');

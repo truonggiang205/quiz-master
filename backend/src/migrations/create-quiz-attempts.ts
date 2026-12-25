@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
+import { databaseSsl } from '../common/config/database-ssl.config.js';
 
 const MIGRATION_NAME = '20261118_quiz_attempts_v1';
 const MIGRATION_LOCK = 'quizmaster:quiz_attempts:v1';
@@ -66,7 +67,7 @@ export async function createQuizAttemptsTable(options: QuizAttemptsMigrationOpti
   const { host, port, database, expectedServerUuid } = readTarget();
   const connection = await mysql.createConnection({
     host, port, database, user: process.env.DB_USERNAME || 'root', password: process.env.DB_PASSWORD || '',
-    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    ssl: databaseSsl(host),
   });
   let lockHeld = false;
   try {

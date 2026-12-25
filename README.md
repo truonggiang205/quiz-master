@@ -31,6 +31,19 @@ npm run dev
 
 Database mới chưa có tài khoản nào. Hãy đăng ký trên giao diện. Khi chưa cấu hình SMTP, đặt `ALLOW_DEV_OTP=true` trong `backend/.env` để mã OTP nằm trong response của API đăng ký (chỉ dùng trên máy cá nhân).
 
+## Database cho bản chạy thật
+
+Dùng được MySQL 8 hoặc TiDB Cloud (tương thích MySQL). Với một database mới, còn trống:
+
+```bash
+cd backend
+npm ci
+npm run build
+npm run db:setup-cloud
+```
+
+Lệnh hỏi thông tin kết nối (không đọc từ `.env`), tạo toàn bộ bảng, tạo tài khoản admin đầu tiên rồi in ra các biến `DB_*` cần đặt cho backend. Lệnh từ chối database đã có bảng của ứng dụng khác.
+
 ## Test giao diện (E2E)
 
 Bộ E2E chỉ chạy với MySQL local ở cổng 3307, database `quizmaster`. Tạo bảng trong database đó bằng `npm run db:init` (đặt `DB_PORT=3307`), rồi:

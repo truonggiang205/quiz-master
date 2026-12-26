@@ -239,10 +239,14 @@ export const TeacherClassroomDetailPage: React.FC = () => {
       setImportResult(result);
 
       if (result.successCount > 0) {
+        const joinedCount = result.successCount - result.profileOnlyCount;
         addToast({
           type: 'success',
           title: 'Nhập học sinh thành công',
-          message: `Đã thêm thành công ${result.successCount} học sinh vào lớp.`,
+          message: [
+            joinedCount > 0 && `Đã thêm ${joinedCount} học sinh vào lớp.`,
+            result.profileOnlyCount > 0 && `Đã lưu hồ sơ ${result.profileOnlyCount} học sinh chưa có tài khoản.`,
+          ].filter(Boolean).join(' '),
         });
         // Refresh class data and roster
         loadData(id);
@@ -1016,6 +1020,13 @@ export const TeacherClassroomDetailPage: React.FC = () => {
                   </p>
                 </div>
               </div>
+
+              {importResult.profileOnlyCount > 0 && (
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  {importResult.profileOnlyCount} học sinh chưa có tài khoản nên chỉ được lưu hồ sơ ở trang Học sinh.
+                  Các em cần đăng ký rồi nhập mã lớp để vào lớp này.
+                </p>
+              )}
 
               {/* Error details list */}
               {importResult.errors && importResult.errors.length > 0 && (

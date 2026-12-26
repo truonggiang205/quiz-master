@@ -33,8 +33,8 @@ export interface CreateQuizInput {
   description?: string;
   subject: string;
   durationMinutes: number;
-  startTime?: string;
-  endTime?: string;
+  startTime?: string | null;
+  endTime?: string | null;
   mode?: 'QUIZ' | 'PRACTICE';
   totalAttempts?: number;
   shuffleQuestions?: boolean;

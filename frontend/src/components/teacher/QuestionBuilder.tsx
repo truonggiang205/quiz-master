@@ -32,10 +32,16 @@ export const QuestionBuilder: React.FC<QuestionBuilderProps> = ({
   const [activeQuestionId, setActiveQuestionId] = React.useState<string | null>(questions[0]?.id ?? null);
   const { addToast } = useUiStore();
 
+  // Lưu đề đổi id tạm của câu mới thành id của máy chủ: giữ mở câu ở đúng vị trí đó thay vì nhảy về câu 1
+  const previousQuestionsRef = React.useRef(questions);
   React.useEffect(() => {
-    if (questions.length > 0 && !questions.some(question => question.id === activeQuestionId)) {
-      setActiveQuestionId(questions[0].id);
-    }
+    const previous = previousQuestionsRef.current;
+    previousQuestionsRef.current = questions;
+    if (questions.length === 0 || questions.some(question => question.id === activeQuestionId)) return;
+    const previousIndex = previous.length === questions.length
+      ? previous.findIndex(question => question.id === activeQuestionId)
+      : -1;
+    setActiveQuestionId(questions[Math.max(previousIndex, 0)].id);
   }, [activeQuestionId, questions]);
 
   const safeRebalance = (qs: Question[]) => {

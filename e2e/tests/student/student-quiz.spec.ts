@@ -139,7 +139,8 @@ test.describe('Student Module — Quiz Discovery & Security', () => {
   test('TC-STU-010: Bảo mật đề thi: API lấy câu hỏi không tiết lộ đáp án đúng và lời giải cho Học sinh', async () => {
     test.skip(!publishedQuizId, 'Không có đề thi published');
 
-    // 1. Học sinh gọi API lấy danh sách câu hỏi
+    // 1. Học sinh đã bắt đầu làm bài gọi API lấy danh sách câu hỏi
+    expect((await studentApi.post(`/quizzes/${publishedQuizId}/start`)).status).toBe(201);
     const studentRes = await studentApi.get(`/quizzes/${publishedQuizId}/questions`);
     expect(studentRes.status).toBe(200);
     const studentQuestions = studentRes.body?.data || [];

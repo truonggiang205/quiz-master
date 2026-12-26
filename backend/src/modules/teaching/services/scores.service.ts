@@ -187,6 +187,11 @@ export class ScoresService {
     );
   }
 
+  /** Điểm bài làm online của một học sinh, để hồ sơ học sinh khớp với sổ điểm. */
+  getStudentOnlineScores(teacherId: string, studentId: string): Promise<OnlineScore[]> {
+    return this.getOnlineScores(teacherId, { studentId });
+  }
+
   /** Bài còn câu tự luận chưa chấm thì điểm chưa phải điểm cuối. Bài cũ có thể thiếu questionType. */
   private isPendingGrading(submission: SubmissionEntity): boolean {
     return (submission.answers || []).some(
@@ -309,7 +314,7 @@ export class ScoresService {
         lesson: null,
         assessmentType: 'QUIZ' as const,
         assessmentName: quiz.title,
-        score: Number(((Number(submission.score) / maxScore) * 10).toFixed(1)),
+        score: Number(((Number(submission.score) / maxScore) * 10).toFixed(2)),
         maxScore: 10,
         date,
         comment: '',
@@ -677,6 +682,7 @@ export class ScoresService {
     }
 
     const roster = await this.getClassRoster(teacherId, classEntity);
+    const existingScores = await this.scoreRepo.find({ where: { teacherId, classId: classEntity.id } });
     let successCount = 0;
     const errors: string[] = [];
 
@@ -685,19 +691,21 @@ export class ScoresService {
       const assessmentName = String(
         row['Tên bài kiểm tra'] || row['Bài kiểm tra'] || row['AssessmentName'] || '',
       ).trim();
-      const scoreStr = row['Điểm đạt được'] ?? row['Điểm'] ?? row['Score'];
-      const maxScoreStr = row['Thang điểm'] ?? row['MaxScore'] ?? 10;
+      // Ô trống không phải điểm 0, và "8,5" là cách viết số thập phân quen thuộc
+      const parseNumber = (value: unknown) => {
+        const text = String(value ?? '').trim().replace(',', '.');
+        return text === '' ? undefined : Number(text);
+      };
+      const score = parseNumber(row['Điểm đạt được'] ?? row['Điểm'] ?? row['Score']);
+      const maxScore = parseNumber(row['Thang điểm'] ?? row['MaxScore']) ?? 10;
       const date = parseExcelDate(row['Ngày chấm'] || row['Ngày'] || row['Date']);
       const typeStr = String(row['Loại đánh giá'] || row['Loại'] || 'QUIZ').trim().toUpperCase();
       const comment = String(row['Nhận xét'] || row['Comment'] || '').trim();
 
-      if (!email || !assessmentName || scoreStr === undefined || !date) {
+      if (!email || !assessmentName || score === undefined || !date) {
         errors.push(`Dòng ${rowNum}: Thiếu Email, Tên bài kiểm tra, Điểm hoặc Ngày không hợp lệ`);
         continue;
       }
-
-      const score = Number(scoreStr);
-      const maxScore = Number(maxScoreStr);
 
       if (isNaN(score) || isNaN(maxScore) || score < 0 || maxScore <= 0 || score > maxScore) {
         errors.push(`Dòng ${rowNum}: Điểm số không hợp lệ (0 <= điểm <= thang điểm)`);
@@ -723,7 +731,25 @@ export class ScoresService {
         ? (typeStr as AssessmentType)
         : 'QUIZ';
 
-      await this.createScore(teacherId, {
+      // Nhập lại cùng một file không được cộng điểm hai lần vào điểm trung bình
+      const existing = existingScores.find(
+        (sc) =>
+          student.profileIds.includes(sc.studentId) &&
+          sc.assessmentType === assessmentType &&
+          sc.assessmentName.trim().toLowerCase() === assessmentName.toLowerCase() &&
+          sc.date === date,
+      );
+      if (existing) {
+        const isSame = Math.abs(existing.score - score) < 0.001 && Math.abs(existing.maxScore - maxScore) < 0.001;
+        errors.push(
+          isSame
+            ? `Dòng ${rowNum}: Điểm "${assessmentName}" của ${email} đã có trong sổ (bỏ qua)`
+            : `Dòng ${rowNum}: "${assessmentName}" ngày ${date} của ${email} đã có điểm ${existing.score}/${existing.maxScore}. Hãy sửa điểm đó trong sổ nếu muốn thay đổi`,
+        );
+        continue;
+      }
+
+      const saved = await this.createScore(teacherId, {
         classId: classEntity.id,
         studentId: (student.profileIds[0] ?? student.userId)!,
         assessmentName,
@@ -733,7 +759,7 @@ export class ScoresService {
         date,
         comment,
       });
-
+      existingScores.push(saved);
       successCount++;
     }
 

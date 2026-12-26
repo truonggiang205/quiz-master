@@ -10,6 +10,11 @@ import {
   TeacherStudentsQueryDto,
 } from './dto/teacher-dashboard-query.dto.js';
 import { StudentDashboardQueryDto } from './dto/student-dashboard-query.dto.js';
+import { likeAny } from '../../common/utils/search.util.js';
+import { vietnamDayRange, vietnamToday } from '../../common/utils/vietnam-date.util.js';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const isDateOnly = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
 
 @Injectable()
 export class DashboardService {
@@ -24,20 +29,13 @@ export class DashboardService {
     private readonly teacherStudentRepo?: Repository<TeacherStudentEntity>,
   ) {}
 
-  private formatDayLabel(d: Date): string {
-    const dayOfWeek = d.getDay();
+  /** `date` là ngày YYYY-MM-DD theo giờ Việt Nam. */
+  private formatDayLabel(date: string): string {
+    const dayOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay();
     const dayNames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
     const dayName = dayNames[dayOfWeek];
-    const day = String(d.getDate()).padStart(2, '0');
-    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const [, month, day] = date.split('-');
     return `${dayName} ${day}/${month}`;
-  }
-
-  private formatDateString(d: Date): string {
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
   }
 
   async getTeacherDashboard(teacherId: string, query: TeacherDashboardQueryDto = {}) {
@@ -83,14 +81,14 @@ export class DashboardService {
     let endDate: Date = new Date();
 
     if (from) {
-      startDate = new Date(from);
+      startDate = isDateOnly(from) ? vietnamDayRange(from).start : new Date(from);
     } else if (Number(periodDays) > 0) {
-      startDate = new Date(Date.now() - Number(periodDays) * 24 * 60 * 60 * 1000);
-      startDate.setHours(0, 0, 0, 0);
+      startDate = vietnamDayRange(vietnamToday(new Date(Date.now() - Number(periodDays) * DAY_MS))).start;
     }
     if (to) {
-      endDate = new Date(to);
-      endDate.setHours(23, 59, 59, 999);
+      // The query below includes endDate, so stop just before the next day
+      const lastDay = isDateOnly(to) ? to : vietnamToday(new Date(to));
+      endDate = new Date(vietnamDayRange(lastDay).end.getTime() - 1);
     }
 
     // 2. Submissions query for teacher's quizzes
@@ -185,38 +183,33 @@ export class DashboardService {
     if (endDate) trendQb.andWhere('sub.createdAt <= :endDate', { endDate });
 
     const rawTrend = await trendQb
-      .select('DATE(sub.createdAt)', 'dateStr')
-      .addSelect('COUNT(sub.id)', 'count')
-      .addSelect('AVG(sub.percentage)', 'avgScore')
-      .groupBy('DATE(sub.createdAt)')
-      .orderBy('dateStr', 'ASC')
-      .getRawMany();
+      .select('sub.createdAt', 'createdAt')
+      .addSelect('sub.percentage', 'percentage')
+      .getRawMany<{ createdAt: Date; percentage: number }>();
 
-    const trendMap = new Map<string, { count: number; avgScore: number }>();
+    // Grouped here, not with SQL DATE(), which would use the server's day
+    // instead of the Vietnam day.
+    const trendMap = new Map<string, { count: number; totalPercentage: number }>();
     for (const row of rawTrend) {
-      const dStr = row.dateStr instanceof Date ? this.formatDateString(row.dateStr) : String(row.dateStr).slice(0, 10);
-      trendMap.set(dStr, {
-        count: Number(row.count || 0),
-        avgScore: Number(((Number(row.avgScore || 0) / 10)).toFixed(2)),
-      });
+      const day = vietnamToday(new Date(row.createdAt));
+      const entry = trendMap.get(day) ?? { count: 0, totalPercentage: 0 };
+      entry.count++;
+      entry.totalPercentage += Number(row.percentage || 0);
+      trendMap.set(day, entry);
     }
 
     // Build continuous date timeline based on period
     const daysToShow = Number(periodDays) > 0 ? Math.min(Number(periodDays), 90) : 7;
     const activityTrend: Array<{ day: string; date: string; submissions: number; avgScore: number }> = [];
 
-    const cursorDate = new Date();
-    cursorDate.setHours(0, 0, 0, 0);
-
     for (let i = daysToShow - 1; i >= 0; i--) {
-      const target = new Date(cursorDate.getTime() - i * 24 * 60 * 60 * 1000);
-      const dStr = this.formatDateString(target);
-      const entry = trendMap.get(dStr) || { count: 0, avgScore: 0 };
+      const date = vietnamToday(new Date(Date.now() - i * DAY_MS));
+      const entry = trendMap.get(date);
       activityTrend.push({
-        day: this.formatDayLabel(target),
-        date: dStr,
-        submissions: entry.count,
-        avgScore: entry.avgScore,
+        day: this.formatDayLabel(date),
+        date,
+        submissions: entry?.count ?? 0,
+        avgScore: entry ? Number((entry.totalPercentage / entry.count / 10).toFixed(2)) : 0,
       });
     }
 
@@ -285,11 +278,12 @@ export class DashboardService {
       qb.andWhere('sub.percentage <= :maxPerc', { maxPerc: Number(scoreMax) * 10 });
     }
     if (date) {
-      qb.andWhere('DATE(sub.createdAt) = :date', { date });
+      const { start, end } = vietnamDayRange(date);
+      qb.andWhere('sub.createdAt >= :dayStart AND sub.createdAt < :dayEnd', { dayStart: start, dayEnd: end });
     }
     if (search && search.trim()) {
       qb.andWhere(
-        '(sub.studentName LIKE :search OR sub.studentEmail LIKE :search OR quiz.title LIKE :search)',
+        likeAny(['sub.studentName', 'sub.studentEmail', 'quiz.title'], 'search'),
         { search: `%${search.trim()}%` },
       );
     }
@@ -331,7 +325,7 @@ export class DashboardService {
 
     if (mode) qb.andWhere('quiz.mode = :mode', { mode });
     if (search && search.trim()) {
-      qb.andWhere('(sub.studentName LIKE :search OR sub.studentEmail LIKE :search)', {
+      qb.andWhere(likeAny(['sub.studentName', 'sub.studentEmail'], 'search'), {
         search: `%${search.trim()}%`,
       });
     }
@@ -413,7 +407,7 @@ export class DashboardService {
       quizQb.andWhere('quiz.subject = :subject', { subject });
     }
     if (search && search.trim()) {
-      quizQb.andWhere('quiz.title LIKE :search', { search: `%${search.trim()}%` });
+      quizQb.andWhere(likeAny(['quiz.title'], 'search'), { search: `%${search.trim()}%` });
     }
 
     const quizzes = await quizQb.orderBy('quiz.createdAt', 'DESC').getMany();

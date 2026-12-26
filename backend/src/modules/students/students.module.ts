@@ -13,6 +13,7 @@ import {
 } from '../teaching/entities/index.js';
 import { MailerModule } from '../mailer/mailer.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
+import { TeachingModule } from '../teaching/teaching.module.js';
 import { StudentsController } from './students.controller.js';
 import { StudentsService } from './students.service.js';
 
@@ -31,6 +32,7 @@ import { StudentsService } from './students.service.js';
     ]),
     MailerModule,
     NotificationsModule,
+    TeachingModule,
   ],
   controllers: [StudentsController],
   providers: [StudentsService],

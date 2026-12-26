@@ -4,12 +4,16 @@ import { ClassroomService } from '../../services/classroom.service';
 import { Classroom } from '../../types/classroom';
 import { ArrowLeft, BookOpen, GraduationCap } from 'lucide-react';
 import { useUiStore } from '../../stores/ui.store';
+import { quizService } from '../../services/quiz.service';
+import { Quiz } from '../../types/quiz';
+import { QuizCard } from '../../components/student/QuizCard';
 import { UserAvatar } from '../../components/common/UserAvatar';
 
 export const StudentClassroomDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [classroom, setClassroom] = useState<Classroom | null>(null);
+  const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const { addToast } = useUiStore();
 
@@ -21,8 +25,15 @@ export const StudentClassroomDetailPage: React.FC = () => {
 
   const fetchClassroomDetails = async (classId: string) => {
     try {
-      const data = await ClassroomService.getClassDetails(classId);
+      const [data, availableQuizzes] = await Promise.all([
+        ClassroomService.getClassDetails(classId),
+        quizService.getQuizzes(),
+      ]);
       setClassroom(data);
+      // Đề của lớp 1-1 được giao thẳng cho học sinh nên không mang mã lớp
+      setQuizzes(availableQuizzes.filter((quiz) =>
+        quiz.classId === data.id || (data.isPrivate && !quiz.classId && quiz.teacherId === data.teacherId),
+      ));
     } catch (error) {
       addToast({ type: 'error', title: 'Lỗi', message: 'Không thể tải chi tiết lớp học hoặc bạn không có quyền xem' });
       navigate('/student/classrooms');
@@ -51,11 +62,22 @@ export const StudentClassroomDetailPage: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xs border border-slate-100 dark:border-slate-800 p-12 text-center">
-            <BookOpen className="w-16 h-16 text-slate-300 dark:text-slate-600 mx-auto mb-4" />
-            <h3 className="text-xl font-bold text-slate-700 dark:text-slate-300 mb-2">Chưa có bài tập nào</h3>
-            <p className="text-slate-500">Giáo viên chưa giao bài tập hoặc đề thi nào cho lớp này.</p>
-          </div>
+          {quizzes.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {quizzes.map((quiz) => (
+                <QuizCard key={quiz.id} quiz={quiz} />
+              ))}
+            </div>
+          ) : (
+            <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xs border border-slate-100 dark:border-slate-800 p-12 text-center">
+              <BookOpen className="w-16 h-16 text-slate-300 dark:text-slate-600 mx-auto mb-4" />
+              <h3 className="text-xl font-bold text-slate-700 dark:text-slate-300 mb-2">Không có bài nào cần làm</h3>
+              <p className="text-slate-500">
+                Lớp này hiện không có bài nào bạn còn lượt làm. Bài đã nộp nằm ở mục{' '}
+                <Link to="/student/history" className="font-semibold text-teal-700 dark:text-teal-400 underline">Bài đã làm</Link>.
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="space-y-6">

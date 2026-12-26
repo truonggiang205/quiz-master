@@ -191,7 +191,7 @@ export const ContentManagementPage: React.FC = () => {
                       <div className="flex flex-col">
                         <span className="font-bold text-slate-900">{q.title}</span>
                         <span className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                          <Clock className="w-3 h-3" /> {q.timeLimit} phút
+                          <Clock className="w-3 h-3" /> {q.durationMinutes} phút
                         </span>
                       </div>
                     </td>

@@ -112,7 +112,7 @@ export const quizService = {
   async syncQuestionsDiff(
     quizId: string,
     diff: { created?: any[]; updated?: { id: string; changes: any }[]; deletedIds?: string[] },
-  ): Promise<any> {
+  ): Promise<{ createdIds: string[]; createdCount: number; updatedCount: number; deletedCount: number }> {
     const res = await apiClient.post(`/quizzes/${quizId}/questions/sync`, diff);
     return res.data?.data;
   },

@@ -109,6 +109,6 @@ test.describe('Student Module — Dashboard & Classroom Management', () => {
     await expect(classroomPage.detailHeading).toContainText(testClassName);
     await expect(page.locator('text=Toán Học')).toBeVisible();
     await expect(page.locator('text=Giáo viên phụ trách')).toBeVisible();
-    await expect(page.locator('text=Chưa có bài tập nào')).toBeVisible();
+    await expect(page.locator('text=Không có bài nào cần làm')).toBeVisible();
   });
 });

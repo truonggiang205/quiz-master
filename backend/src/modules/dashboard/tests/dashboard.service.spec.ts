@@ -64,13 +64,10 @@ describe('DashboardService', () => {
           range4: '2', // 8.0 - 9.0
           range5: '1', // 9.0 - 10
         }),
-        getRawMany: vi.fn().mockImplementation(() => {
-          const now = new Date();
-          const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-          return Promise.resolve([
-            { dateStr: localToday, count: '5', avgScore: '80.0' },
-          ]);
-        }),
+        getRawMany: vi.fn().mockResolvedValue([
+          { createdAt: new Date(), percentage: '70.0' },
+          { createdAt: new Date(), percentage: '90.0' },
+        ]),
         take: vi.fn().mockReturnThis(),
         getMany: vi.fn().mockResolvedValue([]),
       };
@@ -93,7 +90,7 @@ describe('DashboardService', () => {
       // Activity trend check (7 days continuous)
       expect(result.charts.activityTrend).toHaveLength(7);
       const todayEntry = result.charts.activityTrend[result.charts.activityTrend.length - 1];
-      expect(todayEntry.submissions).toBe(5);
+      expect(todayEntry.submissions).toBe(2);
       expect(todayEntry.avgScore).toBe(8.0);
 
       // Filter options

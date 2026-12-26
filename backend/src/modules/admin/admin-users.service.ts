@@ -3,6 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import crypto from 'crypto';
+import { validate } from 'class-validator';
+import { plainToInstance } from 'class-transformer';
 import { UserEntity } from '../../entities/user.entity.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { likeAny } from '../../common/utils/search.util.js';
@@ -56,6 +58,28 @@ export class AdminUsersService {
     });
 
     return { id, email, name: dto.name, role: dto.role };
+  }
+
+  /** One bad row must not block the rest of a class list, so every row reports its own result. */
+  async createUsers(rows: object[]) {
+    const results: { email: string; created: boolean; message?: string }[] = [];
+    for (const row of rows) {
+      const dto = plainToInstance(CreateUserDto, row);
+      const email = typeof dto.email === 'string' ? dto.email.toLowerCase() : '';
+      const [invalid] = await validate(dto);
+      if (invalid) {
+        results.push({ email, created: false, message: Object.values(invalid.constraints ?? {})[0] });
+        continue;
+      }
+      try {
+        await this.createUser(dto);
+        results.push({ email, created: true });
+      } catch (error) {
+        if (!(error instanceof ConflictException)) throw error;
+        results.push({ email, created: false, message: error.message });
+      }
+    }
+    return results;
   }
 
   async toggleUserStatus(id: string) {

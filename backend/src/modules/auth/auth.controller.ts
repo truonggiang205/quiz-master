@@ -11,9 +11,9 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { ApiTags, ApiOperation, ApiResponse as SwaggerResponse } from '@nestjs/swagger';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
-import { AuthThrottlerGuard, OTP_EMAIL_LIMIT } from './auth-throttle.js';
+import { AuthThrottlerGuard, OTP_EMAIL_LIMIT, SESSION_LIMIT } from './auth-throttle.js';
 import { AuthService } from './auth.service.js';
-import { LoginDto, RegisterDto, VerifyOtpDto, ForgotPasswordDto, ResetPasswordDto } from './dto/login.dto.js';
+import { LoginDto, RegisterDto, VerifyOtpDto, ForgotPasswordDto, ResetPasswordDto, ChangePasswordDto } from './dto/login.dto.js';
 import { AdminSettingsService } from '../admin/admin-settings.service.js';
 import { AllowDuringMaintenance, MAINTENANCE_MESSAGE } from '../system/maintenance.guard.js';
 import { createSuccessResponse } from '../../common/dto/api-response.dto.js';
@@ -72,6 +72,15 @@ export class AuthController {
   async resetPassword(@Body() dto: ResetPasswordDto) {
     const result = await this.authService.resetPassword(dto);
     return createSuccessResponse(result, 'Đặt lại mật khẩu thành công');
+  }
+
+  @Post('change-password')
+  @Throttle(SESSION_LIMIT)
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Đổi mật khẩu của chính mình, trả về token mới' })
+  async changePassword(@CurrentUser() user: any, @Body() dto: ChangePasswordDto) {
+    const result = await this.authService.changePassword(user.id, dto);
+    return createSuccessResponse(result, 'Đổi mật khẩu thành công');
   }
 
   @Get('me')

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { STORAGE_PATHS, TEST_USERS } from '../../utils/constants';
 import { ApiHelper } from '../../utils/api-helper';
+import { LoginPage } from '../../pages/login.page';
 import { uniqueEmail } from '../../utils/test-data';
 
 test.describe('Cửa sổ xác nhận trong ứng dụng', () => {
@@ -32,6 +33,53 @@ test.describe('Cửa sổ xác nhận trong ứng dụng', () => {
       await dialog.getByRole('button', { name: 'Đặt lại' }).click();
       await expect(page.getByText('Đã đặt lại mật khẩu thành công')).toBeVisible();
       expect((await api.login(email, 'MatKhauMoi1')).status).toBeLessThan(300);
+    });
+
+    test('TC-DLG-005: Admin tạo tài khoản theo danh sách dán từ Excel, người dùng tự đổi mật khẩu', async ({ page, browser }) => {
+      const email = uniqueEmail('bulk');
+      const api = await ApiHelper.create();
+      const dialog = page.getByRole('dialog');
+
+      await page.goto('/admin/users');
+      await page.getByRole('button', { name: 'Tạo theo danh sách' }).click();
+      await dialog.getByLabel('Danh sách họ tên và email').fill([
+        'STT\tHọ tên\tLớp\tEmail',
+        `1\tNguyễn Văn Danh Sách\t10A1\t${email}`,
+        `2\tNgười đã có\t10A1\t${TEST_USERS.STUDENT.email}`,
+        '3\tThiếu Email\t10A1',
+      ].join('\n'));
+      await expect(dialog.getByText('2 dòng hợp lệ, 1 dòng sẽ bị bỏ qua')).toBeVisible();
+      await expect(dialog.getByText('Dòng 4: Thiếu email')).toBeVisible();
+      await dialog.getByRole('button', { name: 'Tạo 2 tài khoản' }).click();
+      await expect(dialog.getByRole('status')).toHaveText('Đã tạo 1/2 tài khoản');
+      await expect(dialog.getByText('Email này đã được đăng ký tài khoản')).toBeVisible();
+      const row = dialog.locator('tbody tr').filter({ hasText: email });
+      await expect(row).toContainText('Nguyễn Văn Danh Sách');
+      const password = (await row.locator('td').nth(1).innerText()).trim();
+
+      const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+      const student = await context.newPage();
+      await new LoginPage(student).goto();
+      await new LoginPage(student).login(email, password);
+      await expect(student).toHaveURL(/student\/dashboard/);
+      await student.goto('/student/profile');
+      const form = student.getByRole('form', { name: 'Đổi mật khẩu' });
+      const change = async (current: string) => {
+        await form.getByLabel('Mật khẩu hiện tại').fill(current);
+        await form.getByLabel('Mật khẩu mới (ít nhất 6 ký tự)').fill('TuDoiLay1');
+        await form.getByLabel('Nhập lại mật khẩu mới').fill('TuDoiLay1');
+        await form.getByRole('button', { name: 'Đổi mật khẩu' }).click();
+      };
+      await change('sai-mat-khau');
+      await expect(student.getByText('Mật khẩu hiện tại không chính xác')).toBeVisible();
+      await change(password);
+      await expect(student.getByText('Đã đổi mật khẩu')).toBeVisible();
+      // Phiên hiện tại vẫn dùng được sau khi đổi
+      await student.reload();
+      await expect(form).toBeVisible();
+      await context.close();
+      expect((await api.login(email, password)).status).toBe(401);
+      expect((await api.login(email, 'TuDoiLay1')).status).toBeLessThan(300);
     });
 
     test('TC-DLG-004: Admin tạo tài khoản, đăng nhập được ngay mà không cần mã email', async ({ page }) => {

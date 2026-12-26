@@ -76,6 +76,20 @@ export class ForgotPasswordDto {
   email!: string;
 }
 
+export class ChangePasswordDto {
+  @ApiProperty({ example: '123456' })
+  @IsString()
+  @IsNotEmpty({ message: 'Vui lòng nhập mật khẩu hiện tại' })
+  @MaxLength(100)
+  currentPassword!: string;
+
+  @ApiProperty({ example: 'newpassword123' })
+  @IsString()
+  @MinLength(6, { message: 'Mật khẩu mới phải có ít nhất 6 ký tự' })
+  @MaxLength(100)
+  newPassword!: string;
+}
+
 export class ResetPasswordDto {
   @ApiProperty({ example: 'student@example.com' })
   @IsEmail()

@@ -45,7 +45,7 @@ describe('AUTH FINAL AUDIT — JWT LIFECYCLE, LOGOUT & TOKEN INVALIDATION (18 Te
     };
 
     fakeMailerService = {
-      sendOtpEmail: vi.fn(async () => true),
+      isConfigured: () => true, sendOtpEmail: vi.fn(async () => true),
     };
 
     fakeJwtService = {

@@ -16,6 +16,14 @@ export const adminService = {
     return res.data?.data;
   },
 
+  /** Mỗi dòng có kết quả riêng, cùng thứ tự với danh sách gửi lên. Tối đa 50 dòng một lượt. */
+  async createUsers(
+    users: { name: string; email: string; password: string; role: 'TEACHER' | 'STUDENT' }[],
+  ): Promise<{ email: string; created: boolean; message?: string }[]> {
+    const res = await apiClient.post('/admin/users/bulk', { users });
+    return res.data.data;
+  },
+
   async toggleUserStatus(id: string): Promise<User> {
     const res = await apiClient.patch(`/admin/users/${id}/toggle-status`);
     return res.data?.data;

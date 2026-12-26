@@ -5,7 +5,8 @@ import { useUiStore } from '../../stores/ui.store';
 import { withNotification } from '../../utils/notification.util';
 import { Modal } from '../../components/common/Modal';
 import { Badge } from '../../components/common/Badge';
-import { Search, Lock, Unlock, KeyRound, UserPlus } from 'lucide-react';
+import { BulkCreateUsersModal } from '../../components/admin/BulkCreateUsersModal';
+import { Search, Lock, Unlock, KeyRound, UserPlus, Users } from 'lucide-react';
 import { formatUserName } from '../../utils/user.utils';
 import { UserAvatar } from '../../components/common/UserAvatar';
 
@@ -19,6 +20,7 @@ export const UserManagementPage: React.FC = () => {
   const [resetTarget, setResetTarget] = useState<User | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [isCreating, setIsCreating] = useState(false);
+  const [isBulkOpen, setIsBulkOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [newUser, setNewUser] = useState(EMPTY_USER);
   const { addToast, confirm } = useUiStore();
@@ -151,13 +153,22 @@ export const UserManagementPage: React.FC = () => {
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">Quản Lý Người Dùng</h1>
           <p className="text-sm text-slate-500 mt-1">Danh sách tất cả giáo viên và học sinh trên hệ thống.</p>
         </div>
-        <button
-          type="button"
-          onClick={openCreateUser}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-sky-600 hover:bg-sky-700 text-white transition-colors"
-        >
-          <UserPlus className="w-4 h-4" /> Tạo tài khoản
-        </button>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <button
+            type="button"
+            onClick={() => setIsBulkOpen(true)}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 transition-colors"
+          >
+            <Users className="w-4 h-4" /> Tạo theo danh sách
+          </button>
+          <button
+            type="button"
+            onClick={openCreateUser}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-sky-600 hover:bg-sky-700 text-white transition-colors"
+          >
+            <UserPlus className="w-4 h-4" /> Tạo tài khoản
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-4 items-center justify-between bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
@@ -308,6 +319,8 @@ export const UserManagementPage: React.FC = () => {
           Ít nhất 6 ký tự. Để trống để hệ thống tự tạo mật khẩu ngẫu nhiên.
         </p>
       </Modal>
+
+      {isBulkOpen && <BulkCreateUsersModal onClose={() => setIsBulkOpen(false)} onCreated={loadUsers} />}
 
       <Modal
         isOpen={isCreating}

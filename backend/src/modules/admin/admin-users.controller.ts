@@ -16,6 +16,7 @@ import {
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { AdminUsersService } from './admin-users.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
+import { CreateUsersDto } from './dto/create-users.dto.js';
 import { ResetUserPasswordDto } from './dto/reset-user-password.dto.js';
 import { createSuccessResponse } from '../../common/dto/api-response.dto.js';
 
@@ -50,6 +51,13 @@ export class AdminUsersController {
     this.checkAdmin(user);
     const created = await this.adminUsersService.createUser(dto);
     return createSuccessResponse(created, 'Tạo tài khoản thành công');
+  }
+
+  @Post('bulk')
+  @ApiOperation({ summary: 'Tạo nhiều tài khoản một lượt; mỗi dòng có kết quả riêng (Admin)' })
+  async createUsers(@CurrentUser() user: any, @Body() dto: CreateUsersDto) {
+    this.checkAdmin(user);
+    return createSuccessResponse(await this.adminUsersService.createUsers(dto.users));
   }
 
   @Patch(':id/toggle-status')

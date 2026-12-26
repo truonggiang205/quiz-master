@@ -878,7 +878,7 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
           <button
             type="button"
             onClick={handleOpenSaveBankModal}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-xs"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-sm"
             title="Sao chép các câu hỏi trong đề này vào ngân hàng câu hỏi dùng chung"
           >
             <BookmarkPlus className="w-4 h-4 text-sky-600 dark:text-sky-400" />
@@ -889,7 +889,7 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
             type="button"
             onClick={() => handleSave(false)}
             disabled={isSaving}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 transition-colors shadow-xs"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 transition-colors shadow-sm"
           >
             <Save className="w-4 h-4 text-slate-500" />
             Lưu bản thảo
@@ -899,7 +899,7 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
             onClick={() => handleSave(true)}
             id="publish-quiz-btn"
             disabled={isSaving}
-            className="flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 shadow-md shadow-sky-200 dark:shadow-none transition-all"
+            className="flex items-center gap-1.5 px-5 py-2 rounded-lg text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2"
           >
             <CheckCircle2 className="w-4 h-4" />
             Xuất bản ngay
@@ -909,7 +909,7 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
 
       {/* Submissions notice banner */}
       {hasSubmissions && (
-        <div className="flex items-start gap-3.5 p-4 sm:p-5 bg-sky-50/90 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/80 rounded-3xl text-xs text-sky-900 dark:text-sky-200 shadow-sm backdrop-blur-sm">
+        <div className="flex items-start gap-3.5 p-4 sm:p-5 bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/80 rounded-2xl text-xs text-sky-900 dark:text-sky-200 shadow-sm">
           <div className="p-2 rounded-xl bg-sky-100 dark:bg-sky-900/60 text-sky-600 dark:text-sky-400 shrink-0">
             <Sparkles className="w-5 h-5" />
           </div>
@@ -925,10 +925,10 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
       )}
 
       {/* Main Settings Card */}
-      <div className="bg-white/90 dark:bg-slate-800/90 rounded-3xl p-6 sm:p-8 border border-slate-200/80 dark:border-slate-700/80 shadow-xs space-y-6 backdrop-blur-sm">
+      <div className="bg-white dark:bg-[#172033] rounded-2xl p-6 sm:p-8 border border-slate-200 dark:border-slate-700 shadow-sm space-y-6">
         <div>
-          <h2 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">
-            {isEditing ? 'Chỉnh Sửa Bài Kiểm Tra' : 'Thiết Lập Bài Kiểm Tra Mới'}
+          <h2 className="text-xl font-semibold text-slate-900 dark:text-white tracking-tight">
+            {isEditing ? 'Chỉnh sửa bài kiểm tra' : 'Thiết lập bài kiểm tra mới'}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Cấu hình thời lượng, thể lệ làm bài và thời gian công bố đáp án

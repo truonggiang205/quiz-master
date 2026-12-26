@@ -67,8 +67,8 @@ export const GlobalQuizTimer: React.FC = () => {
   const isLowTime = remainingSeconds < 300; // Less than 5 minutes
 
   return (
-    <div className="fixed bottom-6 left-6 z-50 animate-in slide-in-from-bottom-5 fade-in duration-300">
-      <div className={`flex flex-col gap-2 p-4 rounded-2xl shadow-xl border ${
+    <div className="fixed bottom-6 left-6 z-50 animate-in slide-in-from-bottom-2 fade-in duration-200">
+      <div className={`flex flex-col gap-2 p-4 rounded-xl shadow-lg border ${
         isLowTime 
           ? 'bg-rose-50 dark:bg-rose-950/90 border-rose-200 dark:border-rose-800' 
           : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700'
@@ -78,16 +78,16 @@ export const GlobalQuizTimer: React.FC = () => {
             isLowTime ? 'bg-rose-100 dark:bg-rose-900/50' : 'bg-sky-50 dark:bg-sky-900/50'
           }`}>
             {isLowTime ? (
-              <AlertCircle className={`w-5 h-5 ${isLowTime ? 'text-rose-600 dark:text-rose-400' : 'text-sky-600 dark:text-sky-400'} animate-pulse`} />
+              <AlertCircle className={`w-5 h-5 ${isLowTime ? 'text-rose-600 dark:text-rose-400' : 'text-sky-600 dark:text-sky-400'}`} />
             ) : (
               <Clock className="w-5 h-5 text-sky-600 dark:text-sky-400" />
             )}
           </div>
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Đang trong giờ làm bài
             </p>
-            <p className={`text-sm font-black ${isLowTime ? 'text-rose-700 dark:text-rose-300' : 'text-slate-800 dark:text-white'} truncate max-w-[200px]`}>
+            <p className={`text-sm font-semibold ${isLowTime ? 'text-rose-700 dark:text-rose-300' : 'text-slate-800 dark:text-white'} truncate max-w-[200px]`}>
               {currentQuiz.title}
             </p>
           </div>
@@ -95,7 +95,7 @@ export const GlobalQuizTimer: React.FC = () => {
         
         <div className="flex items-center justify-between gap-4 mt-1">
           <div className="flex items-center gap-1.5">
-            <span className={`text-xl font-black font-mono tracking-tight ${
+            <span className={`text-xl font-semibold font-mono tabular-nums tracking-tight ${
               isLowTime ? 'text-rose-600 dark:text-rose-400' : 'text-sky-600 dark:text-sky-400'
             }`}>
               {timeString}
@@ -104,7 +104,7 @@ export const GlobalQuizTimer: React.FC = () => {
           
           <button
             onClick={() => navigate(takeQuizPath)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white shadow-sm transition-transform hover:scale-105 active:scale-95 ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
               isLowTime ? 'bg-rose-600 hover:bg-rose-700' : 'bg-sky-600 hover:bg-sky-700'
             }`}
           >

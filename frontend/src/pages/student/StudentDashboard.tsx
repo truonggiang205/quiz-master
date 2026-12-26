@@ -9,17 +9,11 @@ import {
   FileQuestion,
   CheckCircle2,
   Award,
-  Sparkles,
   ArrowRight,
   TrendingUp,
   Filter,
   X,
   Search,
-  BookOpen,
-  Calendar,
-  Clock,
-  CheckCircle,
-  HelpCircle,
   BarChart2,
 } from 'lucide-react';
 import {
@@ -98,54 +92,54 @@ export const StudentDashboard: React.FC = () => {
   return (
     <div className="space-y-8">
       {/* Student Welcome Hero Banner */}
-      <div className="relative p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-sky-500 via-purple-500 to-sky-400 text-white shadow-lg shadow-sky-200/50 dark:shadow-none overflow-hidden">
-        <div className="relative z-10 max-w-xl">
+      <div className="relative p-6 sm:p-8 rounded-2xl bg-white dark:bg-[#172033] border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
+        <div className="relative z-10 max-w-2xl">
           <div className="flex items-center gap-2 flex-wrap mb-3">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-white text-xs font-bold uppercase tracking-wider backdrop-blur-xs">
-              <Sparkles className="w-3.5 h-3.5" />
-              Học tập chủ động
+            <div className="inline-flex items-center gap-1.5 text-sky-700 dark:text-sky-300 text-xs font-semibold">
+              <span className="h-2 w-2 rounded-full bg-sky-600" />
+              Bàn học tập
             </div>
             {todayCls.label && (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/25 text-white text-xs font-bold backdrop-blur-xs shadow-2xs">
+              <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-medium">
                 <span>{todayCls.label}</span>
               </div>
             )}
             {todayCls.isWeekend && !todayCls.label && (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-white text-xs font-semibold backdrop-blur-xs">
-                <span>Cuối tuần vui vẻ 🎉</span>
+              <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-medium">
+                <span>Cuối tuần</span>
               </div>
             )}
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-snug">
-            Chào mừng, {user?.name || 'Học Sinh'}! 🎓
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight leading-snug text-slate-900 dark:text-white">
+            Việc học hôm nay
           </h1>
-          <p className="text-sky-100 text-xs sm:text-sm mt-1.5 leading-relaxed">
-            Bạn có <span className="font-bold underline">{stats.availableCount} bài kiểm tra</span> đang sẵn sàng để thử sức. Hãy chọn một bài và bắt đầu nhé!
+          <p className="text-slate-600 dark:text-slate-300 text-xs sm:text-sm mt-2 leading-relaxed">
+            {user?.name || 'Học sinh'}, bạn có <span className="font-semibold text-slate-900 dark:text-white">{stats.availableCount} bài kiểm tra</span> đang sẵn sàng.
           </p>
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <Link
               to="/student/quizzes"
               id="student-dashboard-quizzes-btn"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-white text-sky-700 hover:bg-sky-50 font-bold text-xs shadow-sm transition-transform hover:scale-105"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-sky-700 text-white hover:bg-sky-800 font-semibold text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#172033]"
             >
               <span>Xem tất cả bài thi</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
             <Link
               to="/student/history"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs border border-white/20 transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 font-semibold text-xs border border-slate-200 dark:border-slate-700 transition-colors"
             >
               Lịch sử làm bài
             </Link>
           </div>
         </div>
 
-        <div className="absolute -right-8 -bottom-8 w-60 h-60 rounded-full bg-white/10 blur-xl pointer-events-none" />
+        <div className="absolute right-0 top-0 h-full w-1 bg-sky-600 pointer-events-none" />
       </div>
 
       {/* Filter Toolbar */}
-      <div className="bg-white/90 dark:bg-slate-800/90 rounded-3xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-700/80 shadow-sm backdrop-blur-sm">
+      <div className="bg-white dark:bg-[#172033] rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-700 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
           <div className="flex items-center gap-2 text-slate-800 dark:text-white font-bold text-sm">
             <Filter className="w-4 h-4 text-sky-500" />

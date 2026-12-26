@@ -225,7 +225,7 @@ export const Sidebar: React.FC = () => {
       <aside
         className={`fixed md:relative top-0 left-0 z-[100] md:z-10 h-[100dvh] md:h-full shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800 transition-all duration-300 ease-in-out flex flex-col justify-between ${
           isSidebarOpen
-            ? 'w-[80vw] max-w-[280px] md:w-64 p-3 shadow-xl md:shadow-none'
+            ? 'w-[80vw] max-w-[280px] md:w-64 p-3 shadow-lg md:shadow-none'
             : '-translate-x-full md:translate-x-0 md:w-20 p-2'
         }`}
       >
@@ -256,7 +256,7 @@ export const Sidebar: React.FC = () => {
               {/* Section Header */}
               {section.title && (
                 isSidebarOpen ? (
-                  <div className="text-[10.5px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider px-3 pt-2 pb-0.5 select-none">
+                  <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 px-3 pt-3 pb-1 select-none">
                     {section.title}
                   </div>
                 ) : (
@@ -281,9 +281,9 @@ export const Sidebar: React.FC = () => {
                       onMouseLeave={handleMouseLeave}
                       className={`relative flex items-center ${
                         isSidebarOpen ? 'gap-2.5 px-3 py-2' : 'justify-center p-2'
-                      } rounded-xl text-xs sm:text-[13px] font-medium transition-colors ${
+                      } rounded-lg text-xs sm:text-[13px] font-medium transition-colors ${
                         active
-                          ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 font-semibold'
+                          ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 font-semibold ring-1 ring-inset ring-sky-100 dark:ring-sky-900/70'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/70 dark:hover:bg-slate-800/60'
                       }`}
                     >
@@ -313,9 +313,9 @@ export const Sidebar: React.FC = () => {
                         onMouseLeave={handleMouseLeave}
                         className={`w-full relative flex items-center ${
                           isSidebarOpen ? 'justify-between px-3 py-2' : 'justify-center p-2'
-                        } rounded-xl text-xs sm:text-[13px] font-medium transition-colors ${
+                        } rounded-lg text-xs sm:text-[13px] font-medium transition-colors ${
                           groupActive
-                            ? 'bg-sky-50/70 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 font-semibold'
+                          ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 font-semibold ring-1 ring-inset ring-sky-100 dark:ring-sky-900/70'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/70 dark:hover:bg-slate-800/60'
                         }`}
                       >
@@ -397,9 +397,9 @@ export const Sidebar: React.FC = () => {
                 onMouseLeave={handleMouseLeave}
                 className={`relative flex items-center ${
                   isSidebarOpen ? 'gap-2.5 px-3 py-2' : 'justify-center p-2'
-                } rounded-xl text-xs sm:text-[13px] font-medium transition-colors ${
+                } rounded-lg text-xs sm:text-[13px] font-medium transition-colors ${
                   active
-                    ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 font-semibold'
+                    ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 font-semibold ring-1 ring-inset ring-sky-100 dark:ring-sky-900/70'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/70 dark:hover:bg-slate-800/60'
                 }`}
               >

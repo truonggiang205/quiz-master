@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Lora:ital@0;1&family=Outfit:wght@300;400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -6,26 +6,34 @@
 
 @layer base {
   :root {
-    --bg-primary: #f8fafc;
-    --card-bg: rgba(255, 255, 255, 0.85);
-    --border-subtle: #e2e8f0;
+    --bg-primary: #f7f8fa;
+    --card-bg: #ffffff;
+    --border-subtle: #e5e7eb;
+    --ink: #172033;
+    --muted: #64748b;
+    --accent: #0876b9;
+    --accent-strong: #075985;
   }
 
   .dark {
-    --bg-primary: #0f172a;
-    --card-bg: rgba(30, 41, 59, 0.85);
-    --border-subtle: #334155;
+    --bg-primary: #111827;
+    --card-bg: #172033;
+    --border-subtle: #283548;
+    --ink: #e5edf7;
+    --muted: #9aabc0;
+    --accent: #38bdf8;
+    --accent-strong: #7dd3fc;
   }
 
   body {
-    @apply font-sans bg-slate-50 text-sky-950 antialiased;
-    @apply selection:bg-sky-200 selection:text-sky-900;
+    @apply font-sans bg-[#f7f8fa] text-slate-900 antialiased;
+    @apply selection:bg-sky-100 selection:text-slate-900;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   .dark body {
-    @apply bg-slate-900 text-sky-100;
-    @apply selection:bg-sky-800 selection:text-sky-100;
+    @apply bg-[#111827] text-slate-100;
+    @apply selection:bg-sky-900 selection:text-sky-100;
   }
 
   /* Prevent Safari auto-zoom on mobile */
@@ -36,37 +44,23 @@
   }
 }
 
-/* Custom Glassmorphism */
+/* Quiet application surfaces: content carries the color, not the chrome. */
 .glass-card {
-  background: rgba(255, 255, 255, 0.82);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(226, 232, 240, 0.8);
+  background: var(--card-bg);
+  border: 1px solid var(--border-subtle);
 }
 
 .dark .glass-card {
-  background: rgba(30, 41, 59, 0.82);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(51, 65, 85, 0.8);
+  background: var(--card-bg);
+  border-color: var(--border-subtle);
 }
 
-/* Soft Pastel Gradients */
 .bg-pastel-mesh {
-  background-color: #f8fafc;
-  background-image: 
-    radial-gradient(at 0% 0%, rgba(199, 210, 254, 0.35) 0px, transparent 50%),
-    radial-gradient(at 100% 0%, rgba(186, 230, 253, 0.3) 0px, transparent 50%),
-    radial-gradient(at 100% 100%, rgba(221, 214, 254, 0.3) 0px, transparent 50%),
-    radial-gradient(at 0% 100%, rgba(187, 247, 208, 0.25) 0px, transparent 50%);
+  background: #f7f8fa;
 }
 
 .dark .bg-pastel-mesh {
-  background-color: #0b1120;
-  background-image: 
-    radial-gradient(at 0% 0%, rgba(56, 189, 248, 0.15) 0px, transparent 50%),
-    radial-gradient(at 100% 0%, rgba(56, 189, 248, 0.12) 0px, transparent 50%),
-    radial-gradient(at 50% 50%, rgba(56, 189, 248, 0.1) 0px, transparent 50%);
+  background: #111827;
 }
 
 /* Authentication screens use a neumorphic surface. Keep the light treatment
@@ -118,33 +112,12 @@
   background: #94a3b8;
 }
 
-/* Micro-animations */
-@keyframes pulseGlow {
-  0%, 100% {
-    box-shadow: 0 0 15px rgba(251, 113, 133, 0.2);
-  }
-  50% {
-    box-shadow: 0 0 25px rgba(251, 113, 133, 0.45);
-  }
-}
-
 .animate-pulse-glow {
-  animation: pulseGlow 1.8s infinite;
-}
-
-/* Wiggle animation for notification bell */
-@keyframes wiggle {
-  0%, 100% { transform: rotate(0deg); }
-  15% { transform: rotate(-12deg); }
-  30% { transform: rotate(10deg); }
-  45% { transform: rotate(-8deg); }
-  60% { transform: rotate(6deg); }
-  75% { transform: rotate(-3deg); }
-  90% { transform: rotate(1deg); }
+  animation: none;
 }
 
 .animate-wiggle {
-  animation: wiggle 1.2s ease-in-out infinite;
+  animation: none;
 }
 
 /* Custom scrollbar */
@@ -154,4 +127,13 @@
 .custom-scrollbar::-webkit-scrollbar-thumb {
   background: #cbd5e1;
   border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

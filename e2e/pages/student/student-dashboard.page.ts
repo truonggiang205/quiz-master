@@ -12,7 +12,7 @@ export class StudentDashboardPage extends BasePage {
 
   constructor(page: Page) {
     super(page);
-    this.heroHeading = page.locator('h1').filter({ hasText: /Chào mừng/i });
+    this.heroHeading = page.locator('h1').filter({ hasText: /Việc học hôm nay/i });
     this.welcomeSubtitle = page.locator('p').filter({ hasText: /bài kiểm tra.*đang sẵn sàng/i });
     this.viewAllQuizzesBtn = page.locator('#student-dashboard-quizzes-btn');
     this.statAvailableCard = page.locator('span').filter({ hasText: /^Bài thi khả dụng$/i }).first();

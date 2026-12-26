@@ -11,6 +11,11 @@ export const adminService = {
     return res.data?.data || [];
   },
 
+  async createUser(input: { name: string; email: string; password: string; role: 'TEACHER' | 'STUDENT' }): Promise<User> {
+    const res = await apiClient.post('/admin/users', input);
+    return res.data?.data;
+  },
+
   async toggleUserStatus(id: string): Promise<User> {
     const res = await apiClient.patch(`/admin/users/${id}/toggle-status`);
     return res.data?.data;

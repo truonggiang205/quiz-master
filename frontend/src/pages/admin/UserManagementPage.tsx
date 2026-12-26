@@ -5,9 +5,11 @@ import { useUiStore } from '../../stores/ui.store';
 import { withNotification } from '../../utils/notification.util';
 import { Modal } from '../../components/common/Modal';
 import { Badge } from '../../components/common/Badge';
-import { Search, Lock, Unlock, KeyRound } from 'lucide-react';
+import { Search, Lock, Unlock, KeyRound, UserPlus } from 'lucide-react';
 import { formatUserName } from '../../utils/user.utils';
 import { UserAvatar } from '../../components/common/UserAvatar';
+
+const EMPTY_USER = { name: '', email: '', password: '', role: 'STUDENT' as 'TEACHER' | 'STUDENT' };
 
 export const UserManagementPage: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
@@ -16,6 +18,9 @@ export const UserManagementPage: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState<string>('');
   const [resetTarget, setResetTarget] = useState<User | null>(null);
   const [newPassword, setNewPassword] = useState('');
+  const [isCreating, setIsCreating] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [newUser, setNewUser] = useState(EMPTY_USER);
   const { addToast, confirm } = useUiStore();
 
   const loadUsers = async () => {
@@ -70,6 +75,34 @@ export const UserManagementPage: React.FC = () => {
     }
   };
 
+  const openCreateUser = () => {
+    setNewUser(EMPTY_USER);
+    setIsCreating(true);
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      await withNotification(
+        {
+          actionKey: 'admin-create-user',
+          loadingTitle: 'Đang tạo tài khoản...',
+          successTitle: 'Đã tạo tài khoản thành công',
+          errorTitle: 'Lỗi khi tạo tài khoản',
+        },
+        () => adminService.createUser(newUser)
+      );
+      setIsCreating(false);
+      await loadUsers();
+    } catch {
+      // Handled by withNotification; the form stays open with what was typed
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const openResetPassword = (user: User) => {
     if (user.role === 'ADMIN') {
       addToast({ type: 'error', title: 'Không thể reset mật khẩu Admin' });
@@ -113,9 +146,18 @@ export const UserManagementPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-black text-slate-900 tracking-tight">Quản Lý Người Dùng</h1>
-        <p className="text-sm text-slate-500 mt-1">Danh sách tất cả giáo viên và học sinh trên hệ thống.</p>
+      <div className="flex flex-col sm:flex-row gap-4 sm:items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">Quản Lý Người Dùng</h1>
+          <p className="text-sm text-slate-500 mt-1">Danh sách tất cả giáo viên và học sinh trên hệ thống.</p>
+        </div>
+        <button
+          type="button"
+          onClick={openCreateUser}
+          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-sky-600 hover:bg-sky-700 text-white transition-colors"
+        >
+          <UserPlus className="w-4 h-4" /> Tạo tài khoản
+        </button>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-4 items-center justify-between bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
@@ -265,6 +307,95 @@ export const UserManagementPage: React.FC = () => {
         <p className="text-xs text-slate-500 dark:text-slate-400">
           Ít nhất 6 ký tự. Để trống để hệ thống tự tạo mật khẩu ngẫu nhiên.
         </p>
+      </Modal>
+
+      <Modal
+        isOpen={isCreating}
+        onClose={() => setIsCreating(false)}
+        onSubmit={handleCreateUser}
+        title="Tạo tài khoản"
+        description="Đăng nhập được ngay, không cần mã xác nhận qua email."
+        maxWidth="md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsCreating(false)}
+              className="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+            >
+              Hủy bỏ
+            </button>
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-sky-600 hover:bg-sky-700 text-white transition-colors disabled:opacity-50"
+            >
+              Tạo tài khoản
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-1.5">
+          <label htmlFor="create-name" className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            Họ tên
+          </label>
+          <input
+            id="create-name"
+            type="text"
+            autoFocus
+            maxLength={255}
+            required
+            autoComplete="off"
+            value={newUser.name}
+            onChange={(e) => setNewUser({ ...newUser, name: e.target.value })}
+            className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="create-email" className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            Email
+          </label>
+          <input
+            id="create-email"
+            type="email"
+            maxLength={255}
+            required
+            autoComplete="off"
+            value={newUser.email}
+            onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
+            className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="create-password" className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            Mật khẩu (ít nhất 6 ký tự)
+          </label>
+          <input
+            id="create-password"
+            type="text"
+            minLength={6}
+            maxLength={100}
+            required
+            autoComplete="off"
+            value={newUser.password}
+            onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
+            className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="create-role" className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            Vai trò
+          </label>
+          <select
+            id="create-role"
+            value={newUser.role}
+            onChange={(e) => setNewUser({ ...newUser, role: e.target.value as 'TEACHER' | 'STUDENT' })}
+            className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+          >
+            <option value="STUDENT">Học sinh</option>
+            <option value="TEACHER">Giáo viên</option>
+          </select>
+        </div>
       </Modal>
     </div>
   );

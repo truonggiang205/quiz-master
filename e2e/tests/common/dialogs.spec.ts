@@ -33,6 +33,29 @@ test.describe('Cửa sổ xác nhận trong ứng dụng', () => {
       await expect(page.getByText('Đã đặt lại mật khẩu thành công')).toBeVisible();
       expect((await api.login(email, 'MatKhauMoi1')).status).toBeLessThan(300);
     });
+
+    test('TC-DLG-004: Admin tạo tài khoản, đăng nhập được ngay mà không cần mã email', async ({ page }) => {
+      const email = uniqueEmail('created');
+      const api = await ApiHelper.create();
+      const dialog = page.getByRole('dialog');
+      const submit = dialog.getByRole('button', { name: 'Tạo tài khoản' });
+
+      await page.goto('/admin/users');
+      await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
+      await dialog.getByLabel('Họ tên').fill('Giáo viên mới');
+      await dialog.getByLabel('Email').fill(TEST_USERS.TEACHER.email);
+      await dialog.getByLabel('Mật khẩu').fill('MatKhau1');
+      await dialog.getByLabel('Vai trò').selectOption('TEACHER');
+      await submit.click();
+      await expect(page.getByText('Email này đã được đăng ký tài khoản')).toBeVisible();
+
+      await dialog.getByLabel('Email').fill(email);
+      await submit.click();
+      await expect(dialog).toBeHidden();
+      await page.getByLabel('Tìm theo tên hoặc email').fill(email);
+      await expect(page.locator('tr').filter({ hasText: email })).toContainText('TEACHER');
+      expect((await api.login(email, 'MatKhau1')).status).toBeLessThan(300);
+    });
   });
 
   test.describe('Giáo viên', () => {

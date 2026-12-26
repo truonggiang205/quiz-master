@@ -1,9 +1,10 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import { UserEntity } from '../../entities/user.entity.js';
+import { CreateUserDto } from './dto/create-user.dto.js';
 import { likeAny } from '../../common/utils/search.util.js';
 
 @Injectable()
@@ -31,6 +32,30 @@ export class AdminUsersService {
     }
 
     return qb.getMany();
+  }
+
+  async createUser(dto: CreateUserDto) {
+    const email = dto.email.trim().toLowerCase();
+    const existing = await this.userRepo.findOneBy({ email });
+    if (existing && (existing.isVerified || existing.role === 'ADMIN')) {
+      throw new ConflictException('Email này đã được đăng ký tài khoản');
+    }
+
+    // A sign-up whose email code never arrived leaves an unverified row; reuse it, as registering again does.
+    const id = existing?.id ?? `user-${crypto.randomUUID()}`;
+    await this.userRepo.save({
+      id,
+      email,
+      name: dto.name,
+      role: dto.role,
+      password: await bcrypt.hash(dto.password, 10),
+      isVerified: true,
+      isActive: true,
+      otpCode: null,
+      otpExpiresAt: null,
+    });
+
+    return { id, email, name: dto.name, role: dto.role };
   }
 
   async toggleUserStatus(id: string) {

@@ -6,6 +6,7 @@ import { submissionService } from '../../services/submission.service';
 import { Submission, DetailedAnswerReview } from '../../types/submission';
 import { useUiStore } from '../../stores/ui.store';
 import { ArrowLeft, CheckCircle, XCircle, Save, HelpCircle, Sparkles } from 'lucide-react';
+import { isAwaitingGrading } from '../../utils/submission-grading';
 import { Badge } from '../../components/common/Badge';
 import { resolveImageUrl } from '../../utils/image.util';
 import { NumberInput } from '../../components/common/NumberInput';
@@ -130,7 +131,10 @@ export const TeacherGradingPage: React.FC = () => {
                   {idx + 1}
                 </div>
                 {ans.questionType === 'ESSAY' ? (
-                  <Badge variant="sky">Tự luận ({(ans.score / 100).toFixed(2)}đ)</Badge>
+                  <>
+                    <Badge variant="sky">Tự luận ({(ans.score / 100).toFixed(2)}đ)</Badge>
+                    {isAwaitingGrading(ans) && <Badge variant="amber">Chờ chấm</Badge>}
+                  </>
                 ) : (
                   <Badge variant={ans.isCorrect ? 'mint' : 'rose'}>
                     Trắc nghiệm ({((ans.scoreAwarded || 0) / 100).toFixed(2)}/{(ans.score / 100).toFixed(2)}đ)

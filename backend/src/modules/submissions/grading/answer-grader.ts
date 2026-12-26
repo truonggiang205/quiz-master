@@ -16,6 +16,7 @@ export interface AnswerResponse {
   selectedOptionIds?: string[];
   statementAnswers?: { statementId: string; answer: boolean | null }[];
   essayText?: string;
+  essayImageUrl?: string;
 }
 
 export type GradedAnswer = Pick<StudentAnswer, 'isCorrect' | 'scoreAwarded' | 'statementAnswers'>;
@@ -35,11 +36,12 @@ export function getEssayKey(question: Pick<GradableQuestion, 'options' | 'essayR
   return acceptedAnswers.size || criteria.length ? { acceptedAnswers: [...acceptedAnswers], criteria } : null;
 }
 
-function gradeEssay(question: GradableQuestion, essayText?: string): GradedAnswer {
+function gradeEssay(question: GradableQuestion, { essayText, essayImageUrl }: AnswerResponse): GradedAnswer {
   const key = getEssayKey(question);
   if (!key) return { isCorrect: undefined, scoreAwarded: 0 };
   const studentAnswer = (essayText || '').trim();
-  if (!studentAnswer) return { isCorrect: false, scoreAwarded: 0 };
+  // The marking key only reads text, so work handed in as a photo waits for the teacher.
+  if (!studentAnswer) return { isCorrect: essayImageUrl ? undefined : false, scoreAwarded: 0 };
 
   const maxPoints = Number(question.points) || (Number(question.score) ? Math.round(Number(question.score) * 100) : 100);
   const { score } = gradeWithRubric(
@@ -80,7 +82,7 @@ function gradeStatements(question: GradableQuestion, submitted: AnswerResponse['
 
 export function gradeAnswer(question: GradableQuestion, response: AnswerResponse): GradedAnswer {
   if (question.type === 'MULTIPLE_TRUE_FALSE') return gradeStatements(question, response.statementAnswers);
-  if (question.type === 'ESSAY') return gradeEssay(question, response.essayText);
+  if (question.type === 'ESSAY') return gradeEssay(question, response);
 
   const selected = response.selectedOptionIds || [];
   const correctIds = (question.options || []).filter(option => option.isCorrect).map(option => option.id);

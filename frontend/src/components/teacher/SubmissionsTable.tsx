@@ -3,6 +3,7 @@ import { Submission } from '../../types/submission';
 import { Search, ArrowUpDown } from 'lucide-react';
 import { Badge } from '../common/Badge';
 import { UserAvatar } from '../common/UserAvatar';
+import { isAwaitingGrading } from '../../utils/submission-grading';
 
 interface SubmissionsTableProps {
   submissions: Submission[];
@@ -105,12 +106,16 @@ export const SubmissionsTable: React.FC<SubmissionsTableProps> = ({ submissions 
                   {formatTime(s.timeUsedSeconds)}
                 </td>
                 <td className="px-6 py-4">
-                  <Badge
-                    variant={s.percentage >= 80 ? 'mint' : s.percentage >= 50 ? 'sky' : 'rose'}
-                    size="sm"
-                  >
-                    {s.percentage >= 80 ? 'Giỏi' : s.percentage >= 50 ? 'Đạt' : 'Cần cố gắng'}
-                  </Badge>
+                  {s.answers?.some(isAwaitingGrading) ? (
+                    <Badge variant="amber" size="sm">Chờ chấm</Badge>
+                  ) : (
+                    <Badge
+                      variant={s.percentage >= 80 ? 'mint' : s.percentage >= 50 ? 'sky' : 'rose'}
+                      size="sm"
+                    >
+                      {s.percentage >= 80 ? 'Giỏi' : s.percentage >= 50 ? 'Đạt' : 'Cần cố gắng'}
+                    </Badge>
+                  )}
                 </td>
                 <td className="px-6 py-4 text-right">
                   <button

@@ -10,6 +10,13 @@ describe('gradeAnswer', () => {
     expect(gradeAnswer({ id: 'e', type: 'ESSAY', points: 100 }, { essayText: 'bài làm' })).toEqual({ isCorrect: undefined, scoreAwarded: 0 });
   });
 
+  it('leaves an essay handed in only as a photo pending even with a marking key', () => {
+    const essay = { id: 'e', type: 'ESSAY', points: 100, essayRubric: { acceptedAnswers: ['Hà Nội'] } };
+    expect(gradeAnswer(essay, { essayImageUrl: 'https://example.test/bai-lam.jpg' })).toEqual({ isCorrect: undefined, scoreAwarded: 0 });
+    expect(gradeAnswer(essay, { essayText: ' ', essayImageUrl: '' })).toEqual({ isCorrect: false, scoreAwarded: 0 });
+    expect(gradeAnswer(essay, { essayText: 'Hà Nội', essayImageUrl: 'https://example.test/bai-lam.jpg' }).scoreAwarded).toBe(100);
+  });
+
   it('never marks a blank choice as correct, even when the question has no key', () => {
     expect(gradeAnswer({ ...choice, options: [{ id: 'a', text: 'A' }] }, {})).toEqual({ isCorrect: false, scoreAwarded: 0 });
   });

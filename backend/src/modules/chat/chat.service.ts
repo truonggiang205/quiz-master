@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, In, Repository } from 'typeorm';
 import { ConversationEntity, MessageEntity } from '../../entities/chat.entity.js';
 import { UserEntity } from '../../entities/user.entity.js';
+import { likeAny } from '../../common/utils/search.util.js';
 
 const MAX_CONVERSATIONS = 100;
 export const MESSAGE_PAGE_SIZE = 50;
@@ -171,10 +172,10 @@ export class ChatService {
 
     const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
     if (user.role === 'ADMIN') {
-      qb.andWhere('(user.name LIKE :like OR user.email LIKE :like)', { like });
+      qb.andWhere(likeAny(['user.name', 'user.email'], 'like'), { like });
     } else {
       // Only a teacher knows their students' emails, so only a teacher matches on them.
-      const nameMatch = user.role === 'TEACHER' ? '(user.name LIKE :like OR user.email LIKE :like)' : 'user.name LIKE :like';
+      const nameMatch = likeAny(user.role === 'TEACHER' ? ['user.name', 'user.email'] : ['user.name'], 'like');
       qb.andWhere("user.role != 'ADMIN'").andWhere(
         new Brackets((where) => {
           where

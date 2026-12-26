@@ -36,6 +36,7 @@ export interface ImportStudentError {
 
 export interface ImportStudentResult {
   successCount: number;
+  profileOnlyCount: number;
   skippedCount: number;
   errorCount: number;
   totalRows: number;

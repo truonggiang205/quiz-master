@@ -7,6 +7,7 @@ import { TuitionService } from '../../teaching/services/tuition.service.js';
 import { LearningLogsService } from '../../teaching/services/learning-logs.service.js';
 import { ScoresService } from '../../teaching/services/scores.service.js';
 import { ClassroomsService } from '../../classrooms/classrooms.service.js';
+import { createFakeRelationBuilder } from './fake-relation-builder.js';
 
 describe('External Student Domain Model & Safety Verification (EXT-STU-01 -> EXT-STU-20)', () => {
   let studentStore: any[] = [];
@@ -125,6 +126,7 @@ describe('External Student Domain Model & Safety Verification (EXT-STU-01 -> EXT
     };
 
     fakeUserRepo = {
+      createQueryBuilder: createFakeRelationBuilder((id) => userStore.find((row) => row.id === id)),
       find: async () => [...userStore],
       findOne: async (opts?: any) => {
         if (Array.isArray(opts?.where)) {
@@ -159,6 +161,7 @@ describe('External Student Domain Model & Safety Verification (EXT-STU-01 -> EXT
     };
 
     fakeClassRepo = {
+      createQueryBuilder: createFakeRelationBuilder((id) => classStore.find((row) => row.id === id)),
       find: async (opts?: any) => {
         if (opts?.where?.teacherId) return classStore.filter((c) => c.teacherId === opts.where.teacherId);
         return [...classStore];

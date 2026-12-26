@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import { UserEntity } from '../../entities/user.entity.js';
+import { likeAny } from '../../common/utils/search.util.js';
 
 @Injectable()
 export class AdminUsersService {
@@ -26,7 +27,7 @@ export class AdminUsersService {
     }
 
     if (search) {
-      qb.andWhere('(user.name LIKE :search OR user.email LIKE :search)', { search: `%${search}%` });
+      qb.andWhere(likeAny(['user.name', 'user.email'], 'search'), { search: `%${search}%` });
     }
 
     return qb.getMany();

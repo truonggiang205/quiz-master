@@ -83,6 +83,51 @@ test.describe('Teacher Module — Quiz Management', () => {
     }
   });
 
+  test('TC-TCH-002B: Câu hỏi mới thêm vẫn sửa và xóa được ở lần lưu sau mà không cần tải lại trang', async ({ page }) => {
+    const quizFormPage = new QuizFormPage(page);
+    const quizRes = await apiHelper.post('/quizzes', { title: `E2E Lưu nhiều lần ${Date.now()}`, subject: 'Toán Học', durationMinutes: 15, classId: audienceClassId });
+    const quizId = quizRes.body.data.id;
+    createdQuizIds.push(quizId);
+    await apiHelper.post(`/quizzes/${quizId}/questions/sync`, {
+      created: [{
+        content: 'Câu có sẵn', type: 'SINGLE_CHOICE', score: 2, points: 1000,
+        options: [{ id: 'a', text: 'A', isCorrect: true }, { id: 'b', text: 'B', isCorrect: false }],
+      }],
+    });
+    const savedContents = async () =>
+      (await apiHelper.get(`/quizzes/${quizId}/questions`)).body.data.map((q: { content: string }) => q.content);
+    const save = async () => {
+      const synced = page.waitForResponse((res) => res.url().endsWith('/questions/sync') && res.request().method() === 'POST');
+      await quizFormPage.saveDraftBtn.click();
+      expect((await synced).status()).toBe(201);
+      await expect(quizFormPage.saveDraftBtn).toBeEnabled();
+      await expect(page.getByText(/chưa lưu/i)).toHaveCount(0);
+    };
+
+    await quizFormPage.gotoEdit(quizId);
+    // Khi sửa đề, chỉ câu đang mở mới hiện ô nhập
+    const newContent = page.getByLabel('Nội dung câu hỏi', { exact: true });
+    await expect(newContent).toHaveValue('Câu có sẵn');
+    await quizFormPage.addQuestionBtn.click();
+    await expect(newContent).toHaveValue('');
+    await newContent.fill('Câu mới');
+    const newOptions = page.locator('input[aria-label^="Nội dung lựa chọn"]');
+    await newOptions.nth(0).fill('Đáp án 1');
+    await newOptions.nth(1).fill('Đáp án 2');
+    await save();
+    expect(await savedContents()).toEqual(['Câu có sẵn', 'Câu mới']);
+
+    // Câu đang soạn vẫn mở sau khi lưu
+    await expect(newContent).toHaveCount(1);
+    await expect(newContent).toHaveValue('Câu mới');
+    await newContent.fill('Câu mới đã sửa');
+    // Bỏ hạn nộp thì hạn đã lưu cũng phải mất
+    await page.locator('input[type="datetime-local"]').nth(1).fill('');
+    await save();
+    expect(await savedContents()).toEqual(['Câu có sẵn', 'Câu mới đã sửa']);
+    expect((await apiHelper.get(`/quizzes/${quizId}`)).body.data.endTime).toBeNull();
+  });
+
   test('TC-TCH-003: Validation: Báo lỗi khi tạo đề thi để trống tiêu đề', async ({ page }) => {
     const quizFormPage = new QuizFormPage(page);
     await quizFormPage.gotoCreate();

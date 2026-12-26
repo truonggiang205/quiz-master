@@ -11,6 +11,7 @@ import { TeacherStudentEntity } from '../students/entities/teacher-student.entit
 import { LessonEntity, TuitionItemEntity } from '../teaching/entities/index.js';
 import * as bcrypt from 'bcrypt';
 import { readFirstSheet, writeSheet } from '../../common/utils/excel.util.js';
+import { addToRelation, removeFromRelation } from '../../common/utils/relation.util.js';
 import crypto from 'crypto';
 
 export interface ClassroomStats {
@@ -45,6 +46,8 @@ export interface ImportStudentError {
 
 export interface ImportStudentResult {
   successCount: number;
+  /** Trong số thành công, các dòng chưa có tài khoản nên chỉ được lưu hồ sơ, chưa vào lớp. */
+  profileOnlyCount: number;
   skippedCount: number;
   errorCount: number;
   totalRows: number;
@@ -330,8 +333,9 @@ export class ClassroomsService {
       throw new BadRequestException('Bạn đã tham gia lớp học này rồi');
     }
 
-    classToJoin.students.push(student);
-    await this.classRepo.save(classToJoin);
+    if (!(await addToRelation(this.classRepo, 'students', classToJoin.id, student.id))) {
+      throw new BadRequestException('Bạn đã tham gia lớp học này rồi');
+    }
 
     return {
       success: true,
@@ -480,18 +484,21 @@ export class ClassroomsService {
 
     if (!student) return [];
 
-    // Older installations represented a 1-1 relationship as a normal class
-    // named "Kèm 1-1: …". Keep that real class (it can own lessons and
-    // materials), but do not also render the newer virtual private class.
-    const legacyPrivateTeacherIds = new Set<string>();
+    // A 1-1 relationship may already have a real class: a private one created
+    // with its first lesson, or, in older installations, a normal class named
+    // "Kèm 1-1: …". Keep that real class (it can own lessons and materials),
+    // but do not also render the virtual private class.
+    const privateTeacherIds = new Set<string>();
     const normalClasses = (student.classes || []).map((c) => {
       const isLegacyPrivate = !c.isPrivate
         && /^Kèm 1-1\s*:/i.test(c.name || '')
         && Boolean(c.teacherId || c.teacher?.id);
 
-      if (isLegacyPrivate) legacyPrivateTeacherIds.add(c.teacherId || c.teacher!.id);
+      if (c.isPrivate || isLegacyPrivate) privateTeacherIds.add(c.teacherId || c.teacher!.id);
       return {
         ...c,
+        // Lớp 1-1 được đặt theo tên học sinh để giáo viên phân biệt; học sinh cần thấy tên giáo viên
+        name: c.isPrivate && c.teacher ? `Kèm 1-1: ${c.teacher.name}` : c.name,
         teacher: toPublicTeacher(c.teacher as UserEntity),
         students: (c.students || []).map((s) => toClassmate(s as UserEntity)),
         isPrivate: Boolean(c.isPrivate || isLegacyPrivate),
@@ -499,7 +506,7 @@ export class ClassroomsService {
     });
 
     const privateClasses = (student.teachers || [])
-      .filter((t) => !legacyPrivateTeacherIds.has(t.id))
+      .filter((t) => !privateTeacherIds.has(t.id))
       .map((t) => ({
       id: `private-${t.id}`,
       name: `Kèm 1-1: ${t.name}`,
@@ -596,6 +603,7 @@ export class ClassroomsService {
 
         return {
           ...classDetails,
+          name: !isTeacher && classDetails.teacher ? `Kèm 1-1: ${classDetails.teacher.name}` : classDetails.name,
           teacher: toPublicTeacher(classDetails.teacher as UserEntity),
           students: studentsList as any,
           stats,
@@ -815,6 +823,10 @@ export class ClassroomsService {
         return await work(fakeManager);
       };
 
+      // Trang lớp 1-1 gửi id hồ sơ, còn bảng thành viên lưu id tài khoản
+      const profile = await this.teacherStudentRepo.findOne({ where: { id: studentId, teacherId } });
+      const memberIds = [studentId, ...(profile?.studentAccountId ? [profile.studentAccountId] : [])];
+
       return await executeInTransaction(async (manager) => {
         const privateClass = await manager.findOne(ClassEntity, {
           where: { id: classId },
@@ -836,7 +848,7 @@ export class ClassroomsService {
           const hasHistory = lessonCount > 0 || tuitionCount > 0 || quizCount > 0;
           if (hasHistory) {
             // Không xóa class nếu có lịch sử, chỉ gỡ quan hệ sinh viên trong class_students
-            privateClass.students = (privateClass.students || []).filter((s: UserEntity) => s.id !== studentId);
+            privateClass.students = (privateClass.students || []).filter((s: UserEntity) => !memberIds.includes(s.id));
             await manager.save(ClassEntity, privateClass);
           } else {
             // Xóa sạch membership và xóa lớp private rỗng khỏi DB
@@ -852,7 +864,7 @@ export class ClassroomsService {
           relations: { students: true },
         });
         if (teacher && teacher.students) {
-          teacher.students = teacher.students.filter((s: UserEntity) => s.id !== studentId);
+          teacher.students = teacher.students.filter((s: UserEntity) => !memberIds.includes(s.id));
           await manager.save(UserEntity, teacher);
         }
 
@@ -870,8 +882,7 @@ export class ClassroomsService {
       throw new ForbiddenException('Chỉ giáo viên của lớp mới được xóa học sinh');
     }
 
-    classDetails.students = classDetails.students.filter((s) => s.id !== studentId);
-    await this.classRepo.save(classDetails);
+    await removeFromRelation(this.classRepo, 'students', classDetails.id, studentId);
     return { success: true };
   }
 
@@ -958,6 +969,7 @@ export class ClassroomsService {
     const studentsToAdd: UserEntity[] = [];
     let skippedCount = 0;
     let successCount = 0;
+    let profileOnlyCount = 0;
 
     for (let idx = 0; idx < parsedRows.length; idx++) {
       const rowNum = idx + 2; // header là dòng 1
@@ -1013,25 +1025,27 @@ export class ClassroomsService {
         // NGHIỆP VỤ EXTERNAL STUDENT:
         // TUYỆT ĐỐI KHÔNG tạo User giả, KHÔNG tạo password mặc định "123456".
         // Tạo hồ sơ TeacherStudent với studentAccountId = null.
-        let teacherStudent = await this.teacherStudentRepo.findOne({
-          where: {
+        const teacherStudent = await this.findProfileForImport(teacherId, name, email);
+        if (teacherStudent) {
+          if (!teacherStudent.email) {
+            teacherStudent.email = email;
+            await this.teacherStudentRepo.save(teacherStudent);
+          }
+        } else {
+          const newProfile = this.teacherStudentRepo.create({
+            id: createId('ts'),
             teacherId,
             fullName: name,
-          },
-        });
-        if (!teacherStudent) {
-          teacherStudent = this.teacherStudentRepo.create({
-            id: `ts-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-            teacherId,
-            fullName: name,
+            email,
             phone: item.phone || null,
             school: item.school || null,
-            note: `Imported từ Excel lớp ${classDetails.name} (Email: ${email})`,
+            note: `Imported từ Excel lớp ${classDetails.name}`,
             status: 'ACTIVE',
             studentAccountId: null,
           });
-          await this.teacherStudentRepo.save(teacherStudent);
+          await this.teacherStudentRepo.save(newProfile);
         }
+        profileOnlyCount++;
         successCount++;
       } else {
         if (student.role === 'STUDENT') {
@@ -1069,13 +1083,13 @@ export class ClassroomsService {
       }
     }
 
-    if (studentsToAdd.length > 0) {
-      classDetails.students = [...classDetails.students, ...studentsToAdd];
-      await this.classRepo.save(classDetails);
+    for (const student of studentsToAdd) {
+      await addToRelation(this.classRepo, 'students', classDetails.id, student.id);
     }
 
     return {
       successCount,
+      profileOnlyCount,
       skippedCount,
       errorCount: errors.length - skippedCount,
       totalRows: parsedRows.length,
@@ -1083,22 +1097,34 @@ export class ClassroomsService {
     };
   }
 
+  /**
+   * Hồ sơ có sẵn ứng với một dòng Excel: ưu tiên trùng email. Chỉ nhận theo tên khi hồ sơ đó chưa có
+   * email nào, để hai học sinh trùng tên không bị gộp làm một.
+   */
+  private async findProfileForImport(teacherId: string, name: string, email: string) {
+    const byEmail = await this.teacherStudentRepo.findOne({ where: { teacherId, email } });
+    if (byEmail) return byEmail;
+
+    const sameName = await this.teacherStudentRepo.find({ where: { teacherId, fullName: name } });
+    return sameName.find((profile) => {
+      if (profile.email || profile.studentAccountId) return false;
+      // Các lần import trước chỉ ghi email vào ghi chú
+      const importedEmail = /\(Email: ([^)]+)\)/.exec(profile.note || '')?.[1];
+      return !importedEmail || importedEmail.toLowerCase() === email;
+    });
+  }
+
   async exportStudents(classId: string, userId: string): Promise<{ filename: string; buffer: Buffer }> {
-    let students: UserEntity[] = [];
+    let students: Pick<UserEntity, 'id' | 'name' | 'email' | 'isActive' | 'createdAt' | 'phone' | 'school'>[] = [];
     let className = '';
 
     if (classId.startsWith('private-')) {
-      const studentId = classId.replace('private-', '');
-      const teacher = await this.userRepo.findOne({
-        where: { id: userId },
-        relations: { students: true },
-      });
-      const student = teacher?.students?.find((s) => s.id === studentId);
-      if (!student) {
-        throw new NotFoundException('Không tìm thấy lớp học');
+      const classDetails = await this.getClassDetails(classId, userId);
+      if (classDetails.teacherId !== userId) {
+        throw new ForbiddenException('Bạn không có quyền export học sinh của lớp này');
       }
-      students = [student];
-      className = `Kem_1_1_${student.name}`;
+      students = classDetails.students;
+      className = `Kem_1_1_${students[0]?.name ?? ''}`;
     } else {
       const classDetails = await this.classRepo.findOne({
         where: { id: classId },

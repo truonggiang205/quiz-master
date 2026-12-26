@@ -305,7 +305,7 @@ export class ScheduleService {
       }
 
       const current = new Date(start);
-      while (current <= end && datesToSchedule.length < 100) {
+      while (current <= end) {
         // Chuỗi YYYY-MM-DD được đọc là 0h UTC, nên phải dùng các hàm UTC để không lệch ngày
         const dayOfWeek = current.getUTCDay(); // 0 = Sun, 1 = Mon...
         if (dto.recurring.daysOfWeek.includes(dayOfWeek)) {

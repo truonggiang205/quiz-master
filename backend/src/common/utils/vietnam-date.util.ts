@@ -30,3 +30,14 @@ export function normalizeMonth(month?: string, year?: string): string | undefine
   }
   return `${match[1]}-${String(monthNumber).padStart(2, '0')}`;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Khoảng thời gian [start, end) của một ngày YYYY-MM-DD theo giờ Việt Nam. */
+export function vietnamDayRange(day: string): { start: Date; end: Date } {
+  const start = new Date(`${day}T00:00:00+07:00`);
+  if (Number.isNaN(start.getTime())) {
+    throw new BadRequestException('Ngày không hợp lệ, định dạng đúng là YYYY-MM-DD');
+  }
+  return { start, end: new Date(start.getTime() + DAY_MS) };
+}

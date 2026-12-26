@@ -5,6 +5,7 @@ import { QuizEntity } from '../../entities/quiz.entity.js';
 import { QuestionEntity } from '../../entities/question.entity.js';
 import { UserEntity } from '../../entities/user.entity.js';
 import { QuizzesService } from '../quizzes/quizzes.service.js';
+import { likeAny } from '../../common/utils/search.util.js';
 
 @Injectable()
 export class AdminContentService {
@@ -21,7 +22,7 @@ export class AdminContentService {
       .orderBy('quiz.createdAt', 'DESC');
 
     if (search) {
-      qb.andWhere('quiz.title LIKE :search', { search: `%${search}%` });
+      qb.andWhere(likeAny(['quiz.title'], 'search'), { search: `%${search}%` });
     }
 
     const quizzes = await qb.getMany();

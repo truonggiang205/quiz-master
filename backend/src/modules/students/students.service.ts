@@ -21,6 +21,8 @@ import {
 } from '../teaching/entities/index.js';
 import { MailerService } from '../mailer/mailer.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { ScoresService } from '../teaching/services/scores.service.js';
+import { addToRelation, removeFromRelation } from '../../common/utils/relation.util.js';
 import {
   CreateExternalStudentDto,
   UpdateTeacherStudentDto,
@@ -53,6 +55,7 @@ export class StudentsService {
     private readonly paymentRepo: Repository<TuitionPaymentEntity>,
     private readonly mailerService: MailerService,
     private readonly notificationsService: NotificationsService,
+    private readonly scoresService?: ScoresService,
   ) {}
 
   /**
@@ -234,12 +237,15 @@ export class StudentsService {
       order: { createdAt: 'DESC' },
     });
 
-    // 3. Lấy bảng điểm
-    const scores = await this.scoreRepo.find({
+    // 3. Lấy bảng điểm, gồm cả điểm bài làm online như trong sổ điểm
+    const manualScores = await this.scoreRepo.find({
       where: { studentId: In(targetIds), teacherId },
       relations: { class: true, lesson: true },
       order: { date: 'DESC', createdAt: 'DESC' },
     });
+
+    const onlineScores = (await this.scoresService?.getStudentOnlineScores(teacherId, student.id)) ?? [];
+    const scores = [...manualScores, ...onlineScores].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
     // 4. Lấy học phí & lịch sử thanh toán
     const tuitionItems = await this.tuitionRepo.find({
@@ -265,7 +271,7 @@ export class StudentsService {
     const remainingTuition = tuitionItems.reduce((acc, t) => acc + Number(t.remainingAmount || 0), 0);
     const avgScore =
       scores.length > 0
-        ? Number((scores.reduce((acc, s) => acc + Number(s.score || 0), 0) / scores.length).toFixed(1))
+        ? Number((scores.reduce((acc, s) => acc + (Number(s.score || 0) / (Number(s.maxScore) || 10)) * 10, 0) / scores.length).toFixed(2))
         : null;
 
     const stats = {
@@ -595,14 +601,7 @@ export class StudentsService {
     const oldAccountId = student.studentAccountId;
 
     // Gỡ khỏi bảng join legacy
-    const teacher = await this.userRepo.findOne({
-      where: { id: teacherId },
-      relations: { students: true },
-    });
-    if (teacher && teacher.students) {
-      teacher.students = teacher.students.filter((s) => s.id !== oldAccountId);
-      await this.userRepo.save(teacher);
-    }
+    await removeFromRelation(this.userRepo, 'students', teacherId, oldAccountId);
 
     student.studentAccountId = null;
     const saved = await this.teacherStudentRepo.save(student);
@@ -742,8 +741,7 @@ export class StudentsService {
 
     // Bảng join cũ teacher_students vẫn được nhiều truy vấn dùng
     if (!isStudentOfTeacher) {
-      student.teachers = [...(student.teachers ?? []), teacher];
-      await this.userRepo.save(student);
+      await addToRelation(this.userRepo, 'students', teacher.id, student.id);
     }
     await this.notificationsService.consumeAction(student.id, inviteUrl);
 

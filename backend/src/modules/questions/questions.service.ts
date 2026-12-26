@@ -50,6 +50,18 @@ export class QuestionsService {
     return `quiz-master/${rootDir}/${subjectDir}/${titleDir}/đề bài`;
   }
 
+  /** Tải ảnh base64 mới chọn lên kho ảnh và trả về URL; URL có sẵn thì giữ nguyên. */
+  private async storeQuestionImage(quizId: string, imageUrl?: string): Promise<string | undefined> {
+    if (!imageUrl?.startsWith('data:image/')) return imageUrl;
+    try {
+      const uploadResult = await this.uploadService.uploadBase64(imageUrl, await this.getQuestionFolder(quizId));
+      return uploadResult.secure_url || uploadResult.url;
+    } catch (e) {
+      console.error('Lỗi tải ảnh:', e);
+      return imageUrl;
+    }
+  }
+
   private async assertQuizAccess(quizId: string, user: { id?: string; role?: string }, write = false) {
     const quiz = await this.quizzesService.getQuizById(quizId, 'TEACHER');
     const role = user?.role?.toUpperCase();
@@ -67,6 +79,10 @@ export class QuestionsService {
     const inClass = Boolean(quiz.classId && student?.classes?.some(cls => cls.id === quiz.classId));
     const directlyAssigned = Boolean(quiz.assignedStudentIds?.includes(user.id!));
     if (!inClass && !directlyAssigned) throw new ForbiddenException('Bạn không được giao bài kiểm tra này');
+    // Đọc đề trước khi đồng hồ chạy là có thêm giờ làm bài
+    if (quiz.mode !== 'PRACTICE' && !(await this.quizzesService.hasAttempt(quizId, user.id!))) {
+      throw new ForbiddenException('Hãy bắt đầu làm bài để xem câu hỏi');
+    }
     return quiz;
   }
 
@@ -320,6 +336,7 @@ export class QuestionsService {
       throw new BadRequestException('Không thể xóa câu hỏi vì bài thi đã có học sinh làm bài.');
     }
 
+    const createdIds: string[] = [];
     let createdCount = 0;
     let updatedCount = 0;
     let deletedCount = 0;
@@ -350,16 +367,7 @@ export class QuestionsService {
             isCorrect: opt.isCorrect,
           }));
 
-          let finalImageUrl = cDto.imageUrl;
-          if (finalImageUrl && finalImageUrl.startsWith('data:image/')) {
-            try {
-              const folder = await this.getQuestionFolder(quizId);
-              const uploadResult = await this.uploadService.uploadBase64(finalImageUrl, folder);
-              finalImageUrl = uploadResult.secure_url || uploadResult.url;
-            } catch (e) {
-              console.error('Lỗi tải ảnh:', e);
-            }
-          }
+          const finalImageUrl = await this.storeQuestionImage(quizId, cDto.imageUrl);
 
           const entity = qRepo.create({
             id: createId('q'),
@@ -382,6 +390,7 @@ export class QuestionsService {
 
         await qRepo.save(newEntities);
         createdCount = newEntities.length;
+        createdIds.push(...newEntities.map((entity) => entity.id));
         statsNeedSync = true;
       }
 
@@ -389,6 +398,10 @@ export class QuestionsService {
       if (dto.updated && dto.updated.length > 0) {
         const updateIds = dto.updated.map((u) => u.id);
         const existingQuestions = await qRepo.find({ where: { id: In(updateIds), quizId } });
+        // Báo thành công khi không tìm thấy câu hỏi thì giáo viên mất nội dung vừa sửa mà không biết
+        if (existingQuestions.length !== new Set(updateIds).size) {
+          throw new BadRequestException('Một số câu hỏi không còn trong đề. Hãy tải lại trang rồi sửa lại');
+        }
         const updateMap = new Map(dto.updated.map((u) => [u.id, u.changes]));
 
         for (const q of existingQuestions) {
@@ -416,7 +429,7 @@ export class QuestionsService {
           }
 
           if (changes.content !== undefined) q.content = changes.content;
-          if (changes.imageUrl !== undefined) q.imageUrl = changes.imageUrl;
+          if (changes.imageUrl !== undefined) q.imageUrl = await this.storeQuestionImage(quizId, changes.imageUrl);
           if (changes.type !== undefined) q.type = changes.type as any;
           if (changes.isLocked !== undefined) q.isLocked = changes.isLocked;
           if (changes.explanation !== undefined) q.explanation = changes.explanation;
@@ -448,6 +461,7 @@ export class QuestionsService {
     return {
       success: true,
       quizId,
+      createdIds,
       createdCount,
       updatedCount,
       deletedCount,

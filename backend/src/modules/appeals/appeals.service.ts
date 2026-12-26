@@ -79,10 +79,15 @@ export class AppealsService {
       if (!appeal.submission?.answers) return appeal;
       const quiz = await this.quizRepo.findOneBy({ id: appeal.submission.quizId });
       if (isAnswerReleased(quiz?.answerReleaseAt) && quiz?.showCorrectAnswers) return appeal;
+      const canViewScore = quiz?.showScoreImmediately !== false || isAnswerReleased(quiz?.answerReleaseAt);
       return {
         ...appeal,
         submission: {
           ...appeal.submission,
+          ...(canViewScore ? {} : {
+            score: undefined, percentage: undefined, correctCount: undefined,
+            wrongCount: undefined, unansweredCount: undefined,
+          }),
           answers: appeal.submission.answers.map(answer => sanitizeStudentAnswerData(answer)),
         },
       };

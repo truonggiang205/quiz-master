@@ -106,6 +106,10 @@ export class QuizzesService {
     return quiz;
   }
 
+  async hasAttempt(quizId: string, studentId: string): Promise<boolean> {
+    return this.attemptRepo.existsBy({ quizId, studentId });
+  }
+
   async createQuiz(dto: CreateQuizDto, teacher: { id: string; name: string }) {
     if (dto.classId) await this.assertGroupClassAssignment(dto.classId, teacher.id);
     const now = new Date().toISOString();

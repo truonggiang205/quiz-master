@@ -25,12 +25,12 @@ export class CreateQuizDto {
   @ApiPropertyOptional({ example: '2026-03-10T08:00:00.000Z' })
   @IsOptional()
   @IsString()
-  startTime?: string;
+  startTime?: string | null;
 
   @ApiPropertyOptional({ example: '2026-03-20T23:59:59.000Z' })
   @IsOptional()
   @IsString()
-  endTime?: string;
+  endTime?: string | null;
 
   @ApiPropertyOptional({ example: 'QUIZ', enum: ['QUIZ', 'PRACTICE'] })
   @IsOptional()

@@ -34,6 +34,7 @@ import {
   setupPrintSettings,
   generateExportFilename,
 } from '../utils/learning-logs-excel.util.js';
+import { likeAny } from '../../../common/utils/search.util.js';
 
 @Injectable()
 export class LearningLogsService {
@@ -86,7 +87,7 @@ export class LearningLogsService {
 
     if (query.search) {
       qb.andWhere(
-        '(LOWER(student.fullName) LIKE LOWER(:search) OR LOWER(student.email) LIKE LOWER(:search) OR LOWER(log.content) LIKE LOWER(:search))',
+        likeAny(['student.fullName', 'student.email', 'log.content'], 'search'),
         { search: `%${query.search}%` },
       );
     }
@@ -226,7 +227,7 @@ export class LearningLogsService {
       ? await this.classRepo.findOne({ where: { id: query.classId } })
       : logs[0]?.class;
 
-    const totalFee = logs.reduce((acc, l) => acc + (l.lesson?.feePerLesson || 0), 0);
+    const totalFee = logs.reduce((acc, l) => acc + Number(l.lesson?.feePerLesson || 0), 0);
     const uniqueStudentIds = new Set(logs.map((l) => l.studentId));
     const isSingleStudent = !!query.studentId || uniqueStudentIds.size <= 1;
 
@@ -248,7 +249,7 @@ export class LearningLogsService {
       date: l.lesson?.date || '',
       startTime: l.lesson?.startTime || '',
       endTime: l.lesson?.endTime || '',
-      fee: l.lesson?.feePerLesson || 0,
+      fee: Number(l.lesson?.feePerLesson || 0),
       content: l.content || '',
       homework: l.homework || '',
       attitude: l.attitude || 'Tốt',

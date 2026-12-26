@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
 import { StudentsService } from '../students.service.js';
 import { ClassroomsService } from '../../classrooms/classrooms.service.js';
+import { createFakeRelationBuilder } from './fake-relation-builder.js';
 
 describe('Student Deletion Lifecycle & Anti-Resurrection Suite (TC-DEL-01 -> TC-DEL-08)', () => {
   let studentsService: StudentsService;
@@ -49,6 +50,7 @@ describe('Student Deletion Lifecycle & Anti-Resurrection Suite (TC-DEL-01 -> TC-
     quizStore = [];
 
     fakeUserRepo = {
+      createQueryBuilder: createFakeRelationBuilder((id) => userStore.find((row) => row.id === id)),
       findOne: vi.fn(async (opts: any) => {
         return userStore.find((u) => u.id === opts?.where?.id) || null;
       }),
@@ -92,6 +94,7 @@ describe('Student Deletion Lifecycle & Anti-Resurrection Suite (TC-DEL-01 -> TC-
     };
 
     fakeClassRepo = {
+      createQueryBuilder: createFakeRelationBuilder((id) => classStore.find((row) => row.id === id)),
       find: vi.fn(async (opts: any) => {
         return classStore.filter((c) => {
           if (opts?.where?.teacherId && c.teacherId !== opts.where.teacherId) return false;

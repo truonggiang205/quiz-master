@@ -110,15 +110,19 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
     !classroom.isPrivate && !classroom.id.startsWith('private-'),
   );
 
-  const editorSignature = JSON.stringify({
+  const buildSignature = (currentQuestions: Question[]) => JSON.stringify({
     title, description, subject, mode, durationMinutes, totalAttempts, totalPoints,
     shuffleQuestions, shuffleAnswers, showScoreImmediately, showCorrectAnswers,
     showExplanation, assignMode, classId, assignedStudentIds, startTime, endTime,
-    releaseMode, customReleaseDate, questions,
+    releaseMode, customReleaseDate, questions: currentQuestions,
   });
+  const editorSignature = buildSignature(questions);
 
   useEffect(() => {
     if (isEditing && id) {
+      // Vừa tạo xong đề thì trang chuyển sang chế độ sửa: so sánh lại từ dữ liệu đã lưu
+      setIsEditorReady(false);
+      savedSignatureRef.current = '';
       const loadExisting = async (students: Awaited<ReturnType<typeof StudentService.getMyStudents>>) => {
         const [quiz, qs, results] = await Promise.all([
           quizService.getQuizById(id),
@@ -394,7 +398,8 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
     }
 
     // Validate times
-    let parsedStartTime: string | undefined;
+    // null xóa mốc thời gian đã lưu; undefined bị JSON bỏ đi nên máy chủ giữ giá trị cũ
+    let parsedStartTime: string | null = null;
     if (startTime) {
       const d = new Date(startTime);
       if (isNaN(d.getTime())) {
@@ -404,7 +409,7 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
       parsedStartTime = d.toISOString();
     }
 
-    let parsedEndTime: string | undefined;
+    let parsedEndTime: string | null = null;
     if (endTime) {
       const d = new Date(endTime);
       if (isNaN(d.getTime())) {
@@ -430,6 +435,7 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
       message: 'Hệ thống đang xử lý, vui lòng chờ trong giây lát',
     });
 
+    let createdQuizId = '';
     try {
       // Manual essays are released only after the teacher has graded them.
       // Send an explicit null so the backend does not apply its legacy default.
@@ -502,6 +508,7 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
 
       let currentQuizId = id || '';
       let regradeMessage = '';
+      let savedQuestions = questions;
       setSaveStatus('saving');
 
       if (isEditing && id) {
@@ -520,8 +527,8 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
               .map((eq) => eq.id);
 
         // 2. Created questions (các câu mới thêm vào danh sách)
-        const created = processedQuestions
-          .filter((pq) => !initialMap.has(pq.id))
+        const newQuestions = processedQuestions.filter((pq) => !initialMap.has(pq.id));
+        const created = newQuestions
           .map((pq) => ({
             content: pq.content,
             type: pq.type,
@@ -582,7 +589,14 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
 
         // Gọi diff sync trong 1 transaction duy nhất nếu có câu thay đổi
         if (created.length > 0 || updated.length > 0 || deletedIds.length > 0) {
-          await quizService.syncQuestionsDiff(id, { created, updated, deletedIds });
+          const { createdIds } = await quizService.syncQuestionsDiff(id, { created, updated, deletedIds });
+          // Câu mới phải mang id của máy chủ, nếu không lần lưu sau sẽ sửa/xóa một id không tồn tại
+          const savedIds = new Map(newQuestions.map((question, index) => [question.id, createdIds[index]]));
+          const withSavedId = (question: Question): Question =>
+            savedIds.has(question.id) ? { ...question, id: savedIds.get(question.id)! } : question;
+          processedQuestions = processedQuestions.map(withSavedId);
+          savedQuestions = questions.map(withSavedId);
+          setQuestions((current) => current.map(withSavedId));
         }
 
         // Đổi đáp án khi đã có học sinh làm bài thì chấm lại ngay theo đáp án mới
@@ -606,7 +620,7 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
         currentQuizId = created.id;
 
         // Lưu câu hỏi mới hàng loạt qua sync endpoint trong 1 transaction
-        await quizService.syncQuestionsDiff(created.id, {
+        const saveQuestions = quizService.syncQuestionsDiff(created.id, {
           created: processedQuestions.map((pq) => ({
             content: pq.content,
             type: pq.type,
@@ -620,10 +634,18 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
             essayRubric: pq.essayRubric,
           })),
         });
+        try {
+          await saveQuestions;
+        } catch (error) {
+          // Không để lại đề rỗng, vì bấm lưu lần nữa sẽ tạo thêm một đề khác
+          await quizService.deleteQuiz(created.id).catch(() => undefined);
+          throw error;
+        }
+        createdQuizId = created.id;
       }
 
       setSaveStatus('saved');
-      savedSignatureRef.current = editorSignature;
+      savedSignatureRef.current = buildSignature(savedQuestions);
       setHasUnsavedChanges(false);
       window.localStorage.removeItem(localDraftKey);
 
@@ -648,8 +670,9 @@ export const TeacherQuizCreateEditPage: React.FC = () => {
       addToast({
         type: 'error',
         title: 'Lưu bài kiểm tra thất bại',
-        message: displayMsg,
+        message: createdQuizId ? `Đề đã được lưu thành bản nháp nhưng chưa xuất bản được: ${displayMsg}` : displayMsg,
       });
+      if (createdQuizId) navigate(`/teacher/quizzes/${createdQuizId}/edit`, { replace: true });
     } finally {
       setIsSaving(false);
     }

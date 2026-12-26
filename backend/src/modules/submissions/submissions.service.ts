@@ -784,7 +784,7 @@ export class SubmissionsService implements OnModuleInit, OnModuleDestroy {
       ...answer,
       ...gradeAnswer(
         { ...question, points: Number(answer.questionPoints) || question.points },
-        { selectedOptionIds: answer.selectedOptionIds, essayText: answer.essayText, statementAnswers },
+        { selectedOptionIds: answer.selectedOptionIds, essayText: answer.essayText, essayImageUrl: answer.essayImageUrl, statementAnswers },
       ),
       // Results show the key stored with the answer, so it has to match the new score.
       ...(answer.questionContent ? {

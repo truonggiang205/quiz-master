@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { ApiHelper } from '../../utils/api-helper';
-import { TEST_USERS } from '../../utils/constants';
+import { STORAGE_PATHS, TEST_USERS } from '../../utils/constants';
 import { StudentExamPage } from '../../pages/student/student-exam.page';
 
 test.describe('Batch 4 — Essay Auto/Manual Grading & Question Image Rendering', () => {
@@ -354,5 +354,29 @@ test.describe('Batch 4 — Essay Auto/Manual Grading & Question Image Rendering'
     expect(subData.percentage).toBe(100);
     expect(subData.correctCount).toBe(2);
     expect(subData.wrongCount).toBe(0);
+  });
+
+  test('TC-B4-009: Bài tự luận chỉ nộp ảnh chờ giáo viên chấm thay vì bị 0 điểm', async ({ browser }) => {
+    test.skip(!autoGradedQuizId, 'Chưa có đề thi');
+    const submitted = await studentApi.takeQuiz(autoGradedQuizId, {
+      answers: [{ questionId: essayQAutoId, essayImageUrl: 'https://example.test/bai-lam.jpg' }],
+      timeUsedSeconds: 30,
+    });
+    const submissionId = submitted.body.data.id;
+    const studentView = async () => (await studentApi.get(`/submissions/${submissionId}`)).body.data;
+    expect(await studentView()).toMatchObject({ isFullyGraded: false, canViewScore: false });
+    expect((await teacherApi.post(`/quizzes/${autoGradedQuizId}/regrade`)).status).toBe(201);
+    expect((await studentView()).isFullyGraded).toBe(false);
+
+    const context = await browser.newContext({ storageState: STORAGE_PATHS.TEACHER });
+    const page = await context.newPage();
+    await page.goto(`/teacher/quizzes/${autoGradedQuizId}/results`);
+    await expect(page.getByText('Chờ chấm', { exact: true })).toHaveCount(1);
+    await page.goto(`/teacher/quizzes/${autoGradedQuizId}/grade/${submissionId}`);
+    await expect(page.getByText('Chờ chấm', { exact: true })).toBeVisible();
+    await context.close();
+
+    await teacherApi.post(`/submissions/${submissionId}/grade`, { grades: [{ questionId: essayQAutoId, scoreAwarded: 400 }] });
+    expect(await studentView()).toMatchObject({ isFullyGraded: true, score: 400 });
   });
 });

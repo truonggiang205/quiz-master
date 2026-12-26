@@ -1,6 +1,7 @@
 import { QuestionType } from './question';
 
 export interface StudentAnswer {
+  questionType?: QuestionType;
   questionId: string;
   selectedOptionIds?: string[];
   essayImageUrl?: string;

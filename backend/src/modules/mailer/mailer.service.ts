@@ -29,6 +29,10 @@ export class MailerService {
     });
   }
 
+  isConfigured(): boolean {
+    return this.transporter !== null && this.from !== null;
+  }
+
   private wait(milliseconds: number) {
     return new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
   }

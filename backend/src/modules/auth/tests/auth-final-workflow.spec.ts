@@ -45,7 +45,7 @@ describe('AUTH FINAL BUSINESS AUDIT — LOGIN / LOGOUT / SESSION CONSISTENCY (15
     };
 
     fakeMailerService = {
-      sendOtpEmail: vi.fn(async () => true),
+      isConfigured: () => true, sendOtpEmail: vi.fn(async () => true),
     };
 
     fakeJwtService = {

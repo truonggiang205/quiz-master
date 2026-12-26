@@ -6,6 +6,7 @@ import { formatUserName } from '../../utils/user.utils';
 import { uploadService } from '../../services/upload.service';
 import { AuthService } from '../../services/auth.service';
 import { AvatarCropperModal } from '../../components/common/AvatarCropperModal';
+import { ChangePasswordCard } from '../../components/common/ChangePasswordCard';
 import { UserAvatar } from '../../components/common/UserAvatar';
 
 export const TeacherProfilePage: React.FC = () => {
@@ -178,6 +179,8 @@ export const TeacherProfilePage: React.FC = () => {
           </div>
         </form>
       </div>
+
+      <ChangePasswordCard />
 
       {/* Avatar Cropper Modal */}
       {isCropperOpen && tempImageSrc && (

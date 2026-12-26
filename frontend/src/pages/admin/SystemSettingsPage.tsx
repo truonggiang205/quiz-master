@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { adminService } from '../../services/admin.service';
+import { ChangePasswordCard } from '../../components/common/ChangePasswordCard';
 import { useUiStore } from '../../stores/ui.store';
 import { Save, ShieldAlert, UserPlus } from 'lucide-react';
 
@@ -115,6 +116,8 @@ export const SystemSettingsPage: React.FC = () => {
           {saving ? 'Đang lưu...' : <><Save className="w-4 h-4" /> Lưu cấu hình</>}
         </button>
       </div>
+
+      <ChangePasswordCard />
     </div>
   );
 };

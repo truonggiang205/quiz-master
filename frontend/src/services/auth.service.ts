@@ -26,6 +26,12 @@ export const AuthService = {
     return res.data.data;
   },
 
+  /** Phiên cũ hết hiệu lực sau khi đổi, nên phải dùng token trả về. */
+  changePassword: async (currentPassword: string, newPassword: string): Promise<{ token: string }> => {
+    const res = await apiClient.post('/auth/change-password', { currentPassword, newPassword });
+    return res.data.data;
+  },
+
   updateProfile: async (data: any) => {
     const res = await apiClient.patch('/users/me', data);
     return res.data.data;

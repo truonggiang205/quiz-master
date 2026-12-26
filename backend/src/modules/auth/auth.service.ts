@@ -18,6 +18,7 @@ import {
   VerifyOtpDto,
   ForgotPasswordDto,
   ResetPasswordDto,
+  ChangePasswordDto,
 } from './dto/login.dto.js';
 import { MailerService } from '../mailer/mailer.service.js';
 import * as bcrypt from 'bcrypt';
@@ -143,6 +144,16 @@ export class AuthService implements OnModuleInit {
     return process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_OTP === 'true';
   }
 
+  /**
+   * Checked before any account lookup, so the refusal is the same for every
+   * email and never reveals which ones are registered.
+   */
+  private assertCanDeliverOtp(advice: string): void {
+    if (!this.mailerService.isConfigured() && !this.canExposeDevOtp()) {
+      throw new ServiceUnavailableException(`Hệ thống chưa gửi được email. ${advice}`);
+    }
+  }
+
   async login(loginDto: LoginDto) {
     const cleanEmail = (loginDto.email || '').trim().toLowerCase();
     const user = await this.findWithSecrets(cleanEmail);
@@ -202,6 +213,7 @@ export class AuthService implements OnModuleInit {
   }
 
   async register(dto: RegisterDto) {
+    this.assertCanDeliverOtp('Vui lòng nhờ quản trị viên tạo tài khoản cho bạn.');
     const cleanEmail = (dto.email || '').trim().toLowerCase();
     const existing = await this.findWithSecrets(cleanEmail);
     if (existing && existing.isVerified) {
@@ -309,6 +321,7 @@ export class AuthService implements OnModuleInit {
   }
 
   async forgotPassword(dto: ForgotPasswordDto) {
+    this.assertCanDeliverOtp('Vui lòng nhờ quản trị viên đặt lại mật khẩu cho bạn.');
     const cleanEmail = (dto.email || '').trim().toLowerCase();
     const user = await this.findWithSecrets(cleanEmail);
     // Same answer whether or not the account exists, so this endpoint cannot be
@@ -353,6 +366,26 @@ export class AuthService implements OnModuleInit {
     await this.userRepo.save(user);
 
     return { success: true };
+  }
+
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    const user = await this.userRepo.findOne({
+      where: { id: userId },
+      select: { id: true, email: true, role: true, name: true, password: true },
+    });
+    if (!user) throw sessionInvalid('Không tìm thấy thông tin người dùng');
+    if (!(await bcrypt.compare(dto.currentPassword, user.password))) {
+      throw new BadRequestException('Mật khẩu hiện tại không chính xác');
+    }
+    if (dto.newPassword === dto.currentPassword) {
+      throw new BadRequestException('Mật khẩu mới phải khác mật khẩu hiện tại');
+    }
+
+    const password = await bcrypt.hash(dto.newPassword, 10);
+    await this.userRepo.update(userId, { password, otpCode: null, otpExpiresAt: null });
+
+    // The change ends every existing session, so this one continues on a new token.
+    return { token: this.jwtService.sign(AccountAccessService.createPayload({ ...user, password })) };
   }
 
   async getCurrentUser(userId: string): Promise<UserEntity> {

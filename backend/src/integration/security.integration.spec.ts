@@ -255,6 +255,57 @@ describe('Access control integration', () => {
     await fixture.db.query('UPDATE classes SET isPrivate=0 WHERE id=?', [classId]);
   });
 
+  it('creates a list of accounts row by row without touching existing ones', async () => {
+    const address = (name: string) => `${fixture.namespace}-${name}@example.test`;
+    const row = (email: string, over = {}) => ({ name: 'Em Mới', email, password: 'BulkPass1', role: 'STUDENT', ...over });
+    const bulk = (token: string, role: string, users: unknown) => call(token, role, 'POST', '/admin/users/bulk', { users });
+    const login = (email: string, password: string) => call(null, '', 'POST', '/auth/login', { email, password });
+
+    expect((await bulk(teacher, 'TEACHER', [row(address('bulk0'))])).status).toBe(403);
+    expect((await bulk(admin, 'ADMIN', [])).status).toBe(400);
+    expect((await bulk(admin, 'ADMIN', Array(51).fill(row(address('bulk0'))))).status).toBe(400);
+
+    const result = await bulk(admin, 'ADMIN', [
+      row(address('bulk1').toUpperCase()),
+      row('không phải email'),
+      row(address('bulk1'), { password: 'Overwrite1' }),
+      row(address('bulk2'), { role: 'ADMIN' }),
+      row(address('bulk3'), { role: 'TEACHER' }),
+    ]);
+    expect(result.status, result.text).toBe(201);
+    const [created]: any = await fixture.db.execute('SELECT id FROM users WHERE email LIKE ?', [`${fixture.namespace}-bulk%`]);
+    created.forEach((user: any) => fixture.register.user(user.id));
+    expect(result.body.data.map((item: any) => item.created)).toEqual([true, false, false, false, true]);
+    expect(result.body.data[1].message).toBe('Email không hợp lệ');
+    expect(created).toHaveLength(2);
+    expect((await login(address('bulk1'), 'BulkPass1')).status).toBeLessThan(300);
+  });
+
+  it('lets a signed-in user change their own password and ends the other sessions', async () => {
+    const email = `${fixture.namespace}-chpass@example.test`;
+    const made = await call(admin, 'ADMIN', 'POST', '/admin/users', { name: 'Em Đổi', email, password: 'Before123', role: 'STUDENT' });
+    fixture.register.user(made.body.data.id);
+    const login = (password: string) => call(null, '', 'POST', '/auth/login', { email, password });
+    const token = (await login('Before123')).body.data.token;
+    const withToken = (bearer: string, method: string, path: string, body?: unknown) =>
+      call(null, '', method, path, body, { authorization: `Bearer ${bearer}` });
+    const change = (currentPassword: string, newPassword: string) =>
+      withToken(token, 'POST', '/auth/change-password', { currentPassword, newPassword });
+
+    expect((await call(null, '', 'POST', '/auth/change-password', { currentPassword: 'Before123', newPassword: 'After1234' })).status).toBe(401);
+    // Not a 401: the web app would read that as the session being over.
+    expect((await change('wrong-one', 'After1234')).status).toBe(400);
+    expect((await change('Before123', '123')).status).toBe(400);
+    expect((await change('Before123', 'Before123')).status).toBe(400);
+
+    const changed = await change('Before123', 'After1234');
+    expect(changed.status, changed.text).toBeLessThan(300);
+    expect((await withToken(token, 'GET', '/users/me')).status).toBe(401);
+    expect((await withToken(changed.body.data.token, 'GET', '/users/me')).status).toBe(200);
+    expect((await login('Before123')).status).toBe(401);
+    expect((await login('After1234')).status).toBeLessThan(300);
+  });
+
   it('lets only admins create ready-to-use teacher and student accounts', async () => {
     const email = `${fixture.namespace}-new@example.test`;
     const input = { name: 'Cô Mới', email: email.toUpperCase(), password: 'BrandNew1', role: 'TEACHER' };

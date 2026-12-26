@@ -18,7 +18,7 @@ const makeUser = (overrides: Partial<UserEntity> = {}) =>
 
 describe('Account protection', () => {
   let user: UserEntity;
-  let mailer: { sendOtpEmail: ReturnType<typeof vi.fn> };
+  let mailer: { isConfigured: () => boolean; sendOtpEmail: ReturnType<typeof vi.fn> };
   let service: AuthService;
   const repo: any = {
     findOne: vi.fn(async ({ where }: any) =>
@@ -28,7 +28,7 @@ describe('Account protection', () => {
 
   beforeEach(() => {
     user = makeUser();
-    mailer = { sendOtpEmail: vi.fn(async () => true) };
+    mailer = { isConfigured: () => true, sendOtpEmail: vi.fn(async () => true) };
     service = new AuthService(repo, mailer as any, { sign: () => 'token' } as any);
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -63,6 +63,18 @@ describe('Account protection', () => {
     const unknown = await service.forgotPassword({ email: 'nobody@test.vn' });
     expect(Object.keys(unknown)).toEqual(Object.keys(known));
     expect(mailer.sendOtpEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses every email alike when no mail server is configured, and stores nothing', async () => {
+    vi.stubEnv('ALLOW_DEV_OTP', '');
+    mailer.isConfigured = () => false;
+    repo.save.mockClear();
+    for (const email of [user.email, 'nobody@test.vn']) {
+      await expect(service.forgotPassword({ email })).rejects.toMatchObject({ status: 503 });
+      await expect(service.register({ email, name: 'A', password: 'RealPass1' })).rejects.toMatchObject({ status: 503 });
+    }
+    expect(repo.save).not.toHaveBeenCalled();
+    expect(mailer.sendOtpEmail).not.toHaveBeenCalled();
   });
 
   it('returns the OTP in the response only with an explicit opt-in outside production', async () => {

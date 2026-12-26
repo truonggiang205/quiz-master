@@ -1024,7 +1024,7 @@ export const TeacherClassroomDetailPage: React.FC = () => {
               {importResult.profileOnlyCount > 0 && (
                 <p className="text-xs text-slate-600 dark:text-slate-300">
                   {importResult.profileOnlyCount} học sinh chưa có tài khoản nên chỉ được lưu hồ sơ ở trang Học sinh.
-                  Các em cần đăng ký rồi nhập mã lớp để vào lớp này.
+                  Khi các em có tài khoản (tự đăng ký hoặc nhờ quản trị viên tạo), hãy nhập lại file này hoặc đưa các em mã lớp.
                 </p>
               )}
 

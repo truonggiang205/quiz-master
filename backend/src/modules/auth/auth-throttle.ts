@@ -7,6 +7,8 @@ const emailOf = (req: any): string => String(req.body?.email ?? '').trim().toLow
 const byAccountAndIp = (req: any): string => `${emailOf(req)}|${req.ip}`;
 const byAccount = (req: any): string => emailOf(req);
 
+const bySession = (req: any): string => req.headers?.authorization?.trim().split(/\s+/).pop() ?? req.ip;
+
 function accountLimit(fallback: number): number {
   const configured = Number(process.env.AUTH_RATE_LIMIT_PER_ACCOUNT);
   return Number.isInteger(configured) && configured > 0 ? configured : fallback;
@@ -26,6 +28,11 @@ export const authThrottlerOptions = (): ThrottlerModuleOptions => ({
 /** Endpoints that send an email: counted per address whatever the caller's IP. */
 export const OTP_EMAIL_LIMIT = {
   account: { ttl: 15 * MINUTE, limit: () => accountLimit(5), getTracker: byAccount },
+};
+
+/** Signed-in requests carry no email, and a classroom shares one IP, so count per session. */
+export const SESSION_LIMIT = {
+  account: { ttl: 5 * MINUTE, limit: () => accountLimit(10), getTracker: bySession },
 };
 
 @Injectable()

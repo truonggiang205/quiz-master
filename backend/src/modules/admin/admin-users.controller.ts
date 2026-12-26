@@ -6,6 +6,7 @@ import {
   Controller,
   Get,
   Patch,
+  Post,
   Param,
   Body,
   Query,
@@ -14,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { AdminUsersService } from './admin-users.service.js';
+import { CreateUserDto } from './dto/create-user.dto.js';
 import { ResetUserPasswordDto } from './dto/reset-user-password.dto.js';
 import { createSuccessResponse } from '../../common/dto/api-response.dto.js';
 
@@ -40,6 +42,14 @@ export class AdminUsersController {
     this.checkAdmin(user);
     const users = await this.adminUsersService.getUsers(role, search);
     return createSuccessResponse(users);
+  }
+
+  @Post()
+  @ApiOperation({ summary: 'Tạo tài khoản giáo viên hoặc học sinh, không cần mã xác nhận email (Admin)' })
+  async createUser(@CurrentUser() user: any, @Body() dto: CreateUserDto) {
+    this.checkAdmin(user);
+    const created = await this.adminUsersService.createUser(dto);
+    return createSuccessResponse(created, 'Tạo tài khoản thành công');
   }
 
   @Patch(':id/toggle-status')

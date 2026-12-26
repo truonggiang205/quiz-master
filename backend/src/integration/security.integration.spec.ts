@@ -255,6 +255,33 @@ describe('Access control integration', () => {
     await fixture.db.query('UPDATE classes SET isPrivate=0 WHERE id=?', [classId]);
   });
 
+  it('lets only admins create ready-to-use teacher and student accounts', async () => {
+    const email = `${fixture.namespace}-new@example.test`;
+    const input = { name: 'Cô Mới', email: email.toUpperCase(), password: 'BrandNew1', role: 'TEACHER' };
+    const login = (address: string, password: string) => call(null, '', 'POST', '/auth/login', { email: address, password });
+
+    expect((await call(null, '', 'POST', '/admin/users', input)).status).toBe(401);
+    expect((await call(teacher, 'TEACHER', 'POST', '/admin/users', input)).status).toBe(403);
+    expect((await call(admin, 'ADMIN', 'POST', '/admin/users', { ...input, role: 'ADMIN' })).status).toBe(400);
+    expect((await call(admin, 'ADMIN', 'POST', '/admin/users', { ...input, password: '123' })).status).toBe(400);
+
+    const created = await call(admin, 'ADMIN', 'POST', '/admin/users', input);
+    expect(created.status, created.text).toBe(201);
+    fixture.register.user(created.body.data.id);
+    expect(created.body.data).toMatchObject({ email, role: 'TEACHER' });
+    expect(created.text).not.toMatch(/BrandNew1|\$2[aby]\$/);
+    expect((await login(email, 'BrandNew1')).status).toBeLessThan(300);
+
+    // An account in use is never overwritten; a sign-up stuck on its email code is completed.
+    expect((await call(admin, 'ADMIN', 'POST', '/admin/users', { ...input, password: 'Overwrite1' })).status).toBe(409);
+    expect((await login(email, 'Overwrite1')).status).toBe(401);
+    await fixture.db.execute("UPDATE users SET isVerified=0, otpCode='654321' WHERE id=?", [created.body.data.id]);
+    const completed = await call(admin, 'ADMIN', 'POST', '/admin/users', { ...input, password: 'SecondTry1', role: 'STUDENT' });
+    expect(completed.status, completed.text).toBe(201);
+    expect(completed.body.data).toMatchObject({ id: created.body.data.id, role: 'STUDENT' });
+    expect((await login(email, 'SecondTry1')).status).toBeLessThan(300);
+  });
+
   it('sends security headers', async () => {
     const res = await fixture.request('/quizzes');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');

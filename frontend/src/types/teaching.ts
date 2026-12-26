@@ -235,7 +235,12 @@ export interface BulkPaymentPayload {
 }
 
 
+export type ScoreSource = 'MANUAL' | 'ONLINE';
+
 export interface ScoreRecord {
+  source?: ScoreSource;
+  quizId?: string;
+  submissionId?: string;
   id: string;
   teacherId: string;
   classId: string;
@@ -268,7 +273,7 @@ export interface ScoreMatrixStudent {
   studentId: string;
   studentName: string;
   studentEmail: string;
-  scores: Record<string, { id: string; score: number; maxScore: number; date: string }>;
+  scores: Record<string, { id: string; score: number; maxScore: number; date: string; source?: ScoreSource }>;
   averageScore: number;
   totalAssessments: number;
 }
@@ -276,7 +281,7 @@ export interface ScoreMatrixStudent {
 export interface ScoreMatrixResponse {
   classId: string;
   className: string;
-  assessments: { key: string; name: string; type: AssessmentType }[];
+  assessments: { key: string; name: string; type: AssessmentType; source?: ScoreSource; quizId?: string }[];
   students: ScoreMatrixStudent[];
   classAverage: number;
 }

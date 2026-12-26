@@ -12,17 +12,63 @@ import { UserEntity } from '../../../entities/user.entity.js';
 import { ensureClass } from '../utils/ensure-class.util.js';
 import { TeacherStudentEntity } from '../../students/entities/teacher-student.entity.js';
 import { LessonEntity } from '../entities/lesson.entity.js';
+import { QuizEntity } from '../../../entities/quiz.entity.js';
+import { SubmissionEntity } from '../../../entities/submission.entity.js';
 import { CreateScoreDto, UpdateScoreDto } from '../dto/score.dto.js';
 import { findStudentProfile, resolveStudentProfile } from '../utils/student-profile.util.js';
 import { parseExcelDate } from '../utils/excel-cell.util.js';
 import { readFirstSheet, writeSheet } from '../../../common/utils/excel.util.js';
+import { vietnamToday } from '../../../common/utils/vietnam-date.util.js';
 import crypto from 'crypto';
+
+/** MANUAL: giáo viên nhập. ONLINE: lấy trực tiếp từ bài nộp, không lưu vào sổ điểm. */
+export type ScoreSource = 'MANUAL' | 'ONLINE';
+
+export interface ScoreMatrixCell {
+  id: string;
+  score: number;
+  maxScore: number;
+  date: string;
+  source: ScoreSource;
+}
+
+export interface ScoreMatrixAssessment {
+  key: string;
+  name: string;
+  type: AssessmentType;
+  source: ScoreSource;
+  quizId?: string;
+}
+
+export interface OnlineScore {
+  id: string;
+  teacherId: string;
+  classId: string;
+  studentId: string;
+  lessonId: null;
+  lesson: null;
+  assessmentType: AssessmentType;
+  assessmentName: string;
+  score: number;
+  maxScore: number;
+  date: string;
+  comment: string;
+  source: 'ONLINE';
+  quizId: string;
+  submissionId: string;
+  student: { id: string; name: string; fullName: string; email: string };
+  class: { id: string; name: string };
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const ONLINE_ID_PREFIX = 'online-';
 
 export interface ScoreMatrixStudent {
   studentId: string;
   studentName: string;
   studentEmail: string;
-  scores: Record<string, { id: string; score: number; maxScore: number; date: string }>;
+  scores: Record<string, ScoreMatrixCell>;
   averageScore: number;
   totalAssessments: number;
 }
@@ -30,7 +76,7 @@ export interface ScoreMatrixStudent {
 export interface ScoreMatrixResponse {
   classId: string;
   className: string;
-  assessments: { key: string; name: string; type: AssessmentType }[];
+  assessments: ScoreMatrixAssessment[];
   students: ScoreMatrixStudent[];
   classAverage: number;
 }
@@ -56,6 +102,10 @@ export class ScoresService {
     private readonly lessonRepo: Repository<LessonEntity>,
     @InjectRepository(TeacherStudentEntity)
     private readonly teacherStudentRepo?: Repository<TeacherStudentEntity>,
+    @InjectRepository(QuizEntity)
+    private readonly quizRepo?: Repository<QuizEntity>,
+    @InjectRepository(SubmissionEntity)
+    private readonly submissionRepo?: Repository<SubmissionEntity>,
   ) {}
 
   private validateScoreRange(score: number, maxScore: number) {
@@ -119,10 +169,170 @@ export class ScoresService {
     qb.orderBy('score.date', 'DESC').addOrderBy('score.createdAt', 'DESC');
 
     // `name` là getter của entity nên không có trong JSON trả về, phải gán tường minh
-    return (await qb.getMany()).map((score) => ({
+    const manualScores = (await qb.getMany()).map((score) => ({
       ...score,
+      source: 'MANUAL' as const,
       student: score.student ? { ...score.student, name: score.student.fullName } : null,
     }));
+
+    // Bài làm online không gắn với buổi học và luôn thuộc loại QUIZ
+    if (query.lessonId || (query.assessmentType && query.assessmentType !== 'QUIZ')) {
+      return manualScores;
+    }
+    const onlineScores = await this.getOnlineScores(teacherId, query);
+    return [...manualScores, ...onlineScores].sort(
+      (a, b) =>
+        b.date.localeCompare(a.date) ||
+        new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime(),
+    );
+  }
+
+  /** Bài còn câu tự luận chưa chấm thì điểm chưa phải điểm cuối. Bài cũ có thể thiếu questionType. */
+  private isPendingGrading(submission: SubmissionEntity): boolean {
+    return (submission.answers || []).some(
+      (answer) =>
+        (!answer.questionType || answer.questionType === 'ESSAY') &&
+        (answer.isCorrect === undefined || answer.isCorrect === null) &&
+        !answer.isManuallyGraded,
+    );
+  }
+
+  /**
+   * Điểm bài kiểm tra online của giáo viên, quy về hệ 10. Mỗi học sinh lấy lần nộp mới nhất của
+   * từng đề; bỏ qua đề ôn tập, bài chưa chấm xong và bài giáo viên đã tự nhập điểm cùng tên.
+   */
+  private async getOnlineScores(
+    teacherId: string,
+    query: { classId?: string; studentId?: string; startDate?: string; endDate?: string },
+    knownRoster?: RosterStudent[],
+  ): Promise<OnlineScore[]> {
+    if (!this.quizRepo || !this.submissionRepo) return [];
+
+    // Danh sách học sinh cần lấy điểm; undefined nghĩa là mọi học sinh đã làm đề của giáo viên
+    let roster = knownRoster;
+    if (query.classId && !roster) {
+      const classEntity = await this.classRepo.findOne({
+        where: { id: query.classId },
+        relations: { students: true },
+      });
+      if (classEntity && classEntity.teacherId !== teacherId) return [];
+      // Chỉ đọc: không tạo lớp 1-1 khi xem điểm
+      roster = await this.getClassRoster(
+        teacherId,
+        classEntity ?? ({ id: query.classId, students: [] } as unknown as ClassEntity),
+      );
+    }
+    if (query.studentId) {
+      const { studentId } = query;
+      if (roster) {
+        roster = roster.filter((r) => r.userId === studentId || r.profileIds.includes(studentId));
+      } else {
+        const profile = await findStudentProfile(this.teacherStudentRepo, teacherId, studentId);
+        roster = [{
+          userId: profile ? profile.studentAccountId : studentId,
+          profileIds: profile ? [profile.id] : [],
+          name: profile?.fullName || '',
+          email: profile?.email || '',
+        }];
+      }
+    }
+    const accountIds = roster?.flatMap((r) => (r.userId ? [r.userId] : []));
+    if (accountIds?.length === 0) return [];
+
+    const rosterIds = new Set(roster?.flatMap((r) => [...(r.userId ? [r.userId] : []), ...r.profileIds]));
+    const quizzes = (
+      await this.quizRepo.find({ where: { teacherId }, order: { createdAt: 'ASC' } })
+    ).filter((quiz) => {
+      if (quiz.mode === 'PRACTICE') return false;
+      if (!query.classId || quiz.classId === query.classId) return true;
+      return !quiz.classId && (quiz.assignedStudentIds || []).some((id) => rosterIds.has(id));
+    });
+    if (quizzes.length === 0) return [];
+
+    const submissions = await this.submissionRepo.find({
+      where: {
+        quizId: In(quizzes.map((q) => q.id)),
+        ...(accountIds ? { studentId: In(accountIds) } : {}),
+      },
+      order: { createdAt: 'DESC' },
+    });
+    const latest = new Map<string, SubmissionEntity>();
+    for (const submission of submissions) {
+      const key = `${submission.quizId}__${submission.studentId}`;
+      if (!latest.has(key)) latest.set(key, submission);
+    }
+    const graded = [...latest.values()].filter((submission) => !this.isPendingGrading(submission));
+    if (graded.length === 0) return [];
+
+    const profiles = this.teacherStudentRepo
+      ? await this.teacherStudentRepo.find({
+          where: { teacherId, studentAccountId: In([...new Set(graded.map((s) => s.studentId))]) },
+        })
+      : [];
+    const classIds = [...new Set(quizzes.flatMap((q) => (q.classId ? [q.classId] : [])))];
+    if (query.classId && !classIds.includes(query.classId)) classIds.push(query.classId);
+    const classes = classIds.length > 0 ? await this.classRepo.find({ where: { id: In(classIds), teacherId } }) : [];
+    const manualQuizScores = await this.scoreRepo.find({ where: { teacherId, assessmentType: 'QUIZ' } });
+    const normalizeName = (name?: string) => (name || '').trim().toLowerCase();
+
+    const quizById = new Map(quizzes.map((quiz) => [quiz.id, quiz]));
+    const quizOrder = new Map(quizzes.map((quiz, index) => [quiz.id, index]));
+    graded.sort((a, b) => quizOrder.get(a.quizId)! - quizOrder.get(b.quizId)!);
+
+    return graded.flatMap((submission) => {
+      const quiz = quizById.get(submission.quizId)!;
+      const ownProfiles = profiles.filter((p) => p.studentAccountId === submission.studentId);
+      const studentIds = [submission.studentId, ...ownProfiles.map((p) => p.id)];
+      const studentId = ownProfiles[0]?.id ?? submission.studentId;
+      const studentName = ownProfiles[0]?.fullName || submission.studentName || 'Học sinh';
+      const classId = query.classId || quiz.classId || `private-${submission.studentId}`;
+
+      const submittedAt = new Date(submission.submittedAt || submission.createdAt);
+      const date = vietnamToday(Number.isNaN(submittedAt.getTime()) ? new Date(submission.createdAt) : submittedAt);
+      if (query.startDate && query.endDate && (date < query.startDate || date > query.endDate)) return [];
+
+      const enteredByTeacher = manualQuizScores.some(
+        (sc) =>
+          studentIds.includes(sc.studentId) &&
+          (sc.classId === classId || (!query.classId && !quiz.classId)) &&
+          normalizeName(sc.assessmentName) === normalizeName(quiz.title),
+      );
+      if (enteredByTeacher) return [];
+
+      const maxScore = Number(submission.maxScore) > 0 ? Number(submission.maxScore) : 10;
+      return [{
+        id: `${ONLINE_ID_PREFIX}${submission.id}`,
+        teacherId,
+        classId,
+        studentId,
+        lessonId: null,
+        lesson: null,
+        assessmentType: 'QUIZ' as const,
+        assessmentName: quiz.title,
+        score: Number(((Number(submission.score) / maxScore) * 10).toFixed(1)),
+        maxScore: 10,
+        date,
+        comment: '',
+        source: 'ONLINE' as const,
+        quizId: quiz.id,
+        submissionId: submission.id,
+        student: {
+          id: studentId,
+          name: studentName,
+          fullName: studentName,
+          email: ownProfiles[0]?.email || submission.studentEmail || '',
+        },
+        class: { id: classId, name: classes.find((c) => c.id === classId)?.name || `Kèm 1-1: ${studentName}` },
+        createdAt: submission.createdAt,
+        updatedAt: submission.updatedAt,
+      }];
+    });
+  }
+
+  private assertEditable(id: string) {
+    if (id.startsWith(ONLINE_ID_PREFIX)) {
+      throw new BadRequestException('Điểm bài làm online được lấy tự động, hãy chấm lại trong trang kết quả bài kiểm tra');
+    }
   }
 
   /** Danh sách học sinh của lớp, gồm cả học sinh thủ công (không có tài khoản) ở lớp 1-1. */
@@ -238,6 +448,7 @@ export class ScoresService {
   }
 
   async updateScore(teacherId: string, id: string, dto: UpdateScoreDto) {
+    this.assertEditable(id);
     const score = await this.getScoreById(teacherId, id);
 
     const newScoreValue = dto.score ?? score.score;
@@ -255,6 +466,7 @@ export class ScoresService {
   }
 
   async deleteScore(teacherId: string, id: string) {
+    this.assertEditable(id);
     const score = await this.getScoreById(teacherId, id);
     await this.scoreRepo.remove(score);
     return { success: true, message: 'Đã xóa điểm thành công' };
@@ -278,7 +490,7 @@ export class ScoresService {
     });
 
     // Extract unique assessment definitions (Key: assessmentType + Name)
-    const assessmentMap = new Map<string, { key: string; name: string; type: AssessmentType }>();
+    const assessmentMap = new Map<string, ScoreMatrixAssessment>();
     for (const sc of scores) {
       const key = `${sc.assessmentType}__${sc.assessmentName}`;
       if (!assessmentMap.has(key)) {
@@ -286,12 +498,21 @@ export class ScoresService {
           key,
           name: sc.assessmentName,
           type: sc.assessmentType,
+          source: 'MANUAL',
         });
+      }
+    }
+
+    const roster = await this.getClassRoster(teacherId, classEntity);
+    const onlineScores = await this.getOnlineScores(teacherId, { classId }, roster);
+    for (const sc of onlineScores) {
+      const key = `ONLINE__${sc.quizId}`;
+      if (!assessmentMap.has(key)) {
+        assessmentMap.set(key, { key, name: sc.assessmentName, type: sc.assessmentType, source: 'ONLINE', quizId: sc.quizId });
       }
     }
     const assessments = Array.from(assessmentMap.values());
 
-    const roster = await this.getClassRoster(teacherId, classEntity);
     // Học sinh đã rời lớp vẫn còn điểm: giữ lại trong bảng thay vì làm mất điểm
     for (const sc of scores) {
       if (!roster.some((r) => r.profileIds.includes(sc.studentId))) {
@@ -311,7 +532,10 @@ export class ScoresService {
 
     for (const student of roster) {
       const studentScores = scores.filter((sc) => student.profileIds.includes(sc.studentId));
-      const scoreObj: Record<string, { id: string; score: number; maxScore: number; date: string }> = {};
+      const studentOnlineScores = onlineScores.filter(
+        (sc) => sc.studentId === student.userId || student.profileIds.includes(sc.studentId),
+      );
+      const scoreObj: Record<string, ScoreMatrixCell> = {};
 
       let studentNormalizedSum = 0;
       for (const sc of studentScores) {
@@ -321,12 +545,23 @@ export class ScoresService {
           score: sc.score,
           maxScore: sc.maxScore,
           date: sc.date,
+          source: 'MANUAL',
         };
         // Normalize to scale 10: (score / maxScore) * 10
         studentNormalizedSum += (sc.score / sc.maxScore) * 10;
       }
+      for (const sc of studentOnlineScores) {
+        scoreObj[`ONLINE__${sc.quizId}`] = {
+          id: sc.id,
+          score: sc.score,
+          maxScore: sc.maxScore,
+          date: sc.date,
+          source: 'ONLINE',
+        };
+        studentNormalizedSum += sc.score;
+      }
 
-      const count = studentScores.length;
+      const count = studentScores.length + studentOnlineScores.length;
       const averageScore = count > 0 ? Number((studentNormalizedSum / count).toFixed(2)) : 0;
 
       if (count > 0) {
@@ -366,7 +601,7 @@ export class ScoresService {
         'STT',
         'Học sinh',
         'Email',
-        ...matrix.assessments.map((ass) => ass.name),
+        ...matrix.assessments.map((ass) => (ass.source === 'ONLINE' ? `${ass.name} (Online)` : ass.name)),
         'Điểm trung bình (hệ 10)',
       ];
       const rows = matrix.students.map((st, idx) => [
@@ -389,6 +624,7 @@ export class ScoresService {
       'Học sinh',
       'Email',
       'Lớp học',
+      'Nguồn',
       'Loại đánh giá',
       'Tên bài kiểm tra',
       'Điểm đạt được',
@@ -401,6 +637,7 @@ export class ScoresService {
       sc.student?.name || '',
       sc.student?.email || '',
       sc.class?.name || '',
+      sc.source === 'ONLINE' ? 'Bài online' : 'Giáo viên nhập',
       sc.assessmentType,
       sc.assessmentName,
       sc.score,

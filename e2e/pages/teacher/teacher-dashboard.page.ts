@@ -25,6 +25,6 @@ export class TeacherDashboardPage extends BasePage {
 
   async expectLoaded() {
     await expect(this.heading).toBeVisible({ timeout: 10000 });
-    await expect(this.heading).toContainText(/Xin chào/i);
+    await expect(this.heading).toContainText(/Tổng quan lớp học/i);
   }
 }
